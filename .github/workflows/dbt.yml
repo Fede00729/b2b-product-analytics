@@ -5,7 +5,7 @@ on:
   push:
     branches: [main]       # every merge to main: rebuild prod
   schedule:
-    - cron: '17 6 * * 1'   # Mondays 06:17 UTC: rebuild prod so sandbox tables never expire
+    - cron: '17 6 * * *'   # every day 06:17 UTC: add yesterday's data and rebuild prod
   workflow_dispatch:       # manual "Run workflow" button
 
 permissions:
@@ -54,7 +54,7 @@ jobs:
       - name: Set up gcloud and bq
         uses: google-github-actions/setup-gcloud@v3
       - name: Generate synthetic data
-        run: uv run python generator/generate_events.py --accounts 120 --days 120 --seed 42
+        run: uv run python generator/generate_events.py --start 2026-01-01 --seed 42
       - name: Load raw data to BigQuery
         run: |
           bq --project_id=${GCP_PROJECT_ID} mk -f --location=US --dataset ${GCP_PROJECT_ID}:raw
