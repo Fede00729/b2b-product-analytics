@@ -76,7 +76,7 @@ Full docs (models, columns, tests and column-level lineage): https://fede00729.g
 ```bash
 # 1. Install dbt and generate synthetic data (standard library only)
 uv sync
-uv run python generator/generate_events.py --accounts 120 --days 120 --seed 42
+uv run python generator/generate_events.py --start 2026-01-01 --seed 42   # up to yesterday
 
 # 2. Load to BigQuery (sandbox / free tier is enough)
 bq mk --location=US --dataset YOUR_GCP_PROJECT:raw
@@ -94,7 +94,7 @@ uv run dbt build --target prod    # prod
 
 dbt looks for a profile called `quotebridge_analytics` in `~/.dbt/profiles.yml`. Copy the block from [`dbt/profiles.example.yml`](dbt/profiles.example.yml) and set your GCP project. It signs in with your Google account and impersonates a service account, so there is no key file to keep safe (CI does the same through Workload Identity Federation).
 
-The generated CSVs are not in the repo (they're in `.gitignore`). The same `--seed` always produces the same data.
+The generated CSVs are not in the repo (they're in `.gitignore`). The history grows every day: data runs from `--start` to yesterday, and each account and user has its own seed, so a new run only adds days and never changes the past. Quotes submitted in the last days may still be waiting for carrier prices or a bind, as in a real product.
 
 ## Roadmap
 
@@ -110,5 +110,6 @@ The generated CSVs are not in the repo (they're in `.gitignore`). The same `--se
 - [x] dbt docs site on GitHub Pages (models, tests and column-level lineage)
 - [x] Executive dashboard in Looker Studio (one page: KPIs, North Star trend, funnel, retention)
 - [ ] Data & Analytics team dashboard in Looker Studio (Overview, Funnel, Retention & accounts)
-- [x] CI with GitHub Actions: build and test on every push, weekly rebuild so the sandbox tables never expire
+- [x] CI with GitHub Actions: build and test on every push, daily rebuild with the new day of data (which also keeps the sandbox tables from expiring)
 - [ ] Data quality table for a QA dashboard (test warnings as rows)
+- [ ] Incremental models: daily append plus a monthly restatement that corrects past values (needs DML, so BigQuery billing instead of the sandbox)
