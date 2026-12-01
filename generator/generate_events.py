@@ -9,6 +9,10 @@ It produces four raw sources with the problems a real product team has:
   - CRM accounts keyed by a different id, matchable only by email domain,
     and with messy domains (upper case, "www.", trailing spaces)
 
+From late September a competitor takes customers: a churn wave hits the
+accounts that already exist (enterprise the most) and fewer new accounts sign
+up. Funnel rates don't change, so the drop comes from accounts leaving.
+
 The history grows every day: data runs from --start up to --end (today by
 default). Each account and each user has its own random seed, so a later
 --end only adds new days and never changes the past.
@@ -37,6 +41,12 @@ LAUNCH_DAYS = 30
 P_NEW_ACCOUNT_LAUNCH = 1.0  # per working day during the launch
 P_NEW_ACCOUNT = 0.40  # per working day afterwards (~2 accounts a week)
 
+# Churn wave: from this Monday a competitor takes customers
+CHURN_WAVE_START = datetime(2026, 9, 21)
+CHURN_WAVE_DAYS = 42  # accounts leave spread over 6 weeks
+P_CHURN_WAVE = {"small": 0.30, "mid_market": 0.35, "enterprise": 0.60}
+P_NEW_ACCOUNT_WAVE = 0.20  # acquisition slows down too
+
 # Funnel probabilities, by account segment (bigger agencies adopt more)
 P_START_QUOTE = {"small": 0.30, "mid_market": 0.40, "enterprise": 0.50}
 P_SUBMIT = 0.70
@@ -64,7 +74,12 @@ def build_accounts(start: datetime, end: datetime, seed: int):
     day = start
     while day < end:
         day_rng = seeded_rng(seed, f"day:{day:%Y-%m-%d}")
-        p_new = P_NEW_ACCOUNT_LAUNCH if day < start + timedelta(days=LAUNCH_DAYS) else P_NEW_ACCOUNT
+        if day < start + timedelta(days=LAUNCH_DAYS):
+            p_new = P_NEW_ACCOUNT_LAUNCH
+        elif day < CHURN_WAVE_START:
+            p_new = P_NEW_ACCOUNT
+        else:
+            p_new = P_NEW_ACCOUNT_WAVE
         if day.weekday() < 5 and day_rng.random() < p_new:
             i = len(accounts) + 1
             rng = seeded_rng(seed, f"account:{i}")
@@ -79,8 +94,13 @@ def build_accounts(start: datetime, end: datetime, seed: int):
                 "created_at": created,
                 # churn propensity: some accounts stop using the product
                 "churn_after_days": rng.choice([None, None, None, rng.randint(20, 90)]),
+                "wave_churn_at": None,
                 "rng": rng,
             }
+            # own random stream, so the wave doesn't shift the account's other draws
+            wave_rng = seeded_rng(seed, f"wave:{account['account_id']}")
+            if created < CHURN_WAVE_START and wave_rng.random() < P_CHURN_WAVE[segment]:
+                account["wave_churn_at"] = CHURN_WAVE_START + timedelta(days=wave_rng.randint(0, CHURN_WAVE_DAYS))
             accounts.append(account)
             # ~10% of accounts are missing from the CRM (a real-world gap to handle)
             if rng.random() > 0.10:
@@ -153,6 +173,8 @@ def simulate(accounts, users, end: datetime, seed: int):
         last_day = end
         if acc["churn_after_days"]:
             last_day = min(last_day, acc["created_at"] + timedelta(days=acc["churn_after_days"]))
+        if acc["wave_churn_at"]:
+            last_day = min(last_day, acc["wave_churn_at"])
 
         # First visit is anonymous (marketing site), then sign-up / login
         fe(anon, None, "page_viewed", day - timedelta(minutes=5), "/", device=device)
