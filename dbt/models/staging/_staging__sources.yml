@@ -9,6 +9,14 @@ sources:
         description: Client-side events. anonymous_id until login, then user_id too.
       - name: server_events
         description: Server-side events emitted by the backend (source of truth for quotes).
+        # new events arrive every day, weekends included (carrier prices and binds), and are
+        # never more than half a day old at load time; frontend_events has no freshness check
+        # because users don't log in on weekends, so it would warn every Monday
+        config:
+          loaded_at_field: event_ts
+          freshness:
+            warn_after: {count: 2, period: day}
+            error_after: {count: 3, period: day}
       - name: app_users
         description: Product users. Contains emails (personal data).
       - name: app_accounts
