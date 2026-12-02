@@ -8,16 +8,12 @@ models:
       Server events are the source of truth; is_client_submit_lost measures client-side tracking loss.
       policy_bound carries no carrier or premium, so the winning carrier is unknown.
       Funnel step order is checked by tests/marts/assert_quote_funnel_steps_in_order.sql.
+      Known issue: some quotes bind before the first carrier return; they are listed in
+      qa_data_quality_issues (check bound_before_first_carrier_return, a warn test on qa_check_results).
     data_tests:
       - dbt_utils.expression_is_true:
           arguments:
             expression: "carrier_quotes_returned <= carriers_requested"
-      # known data quality issue: warns so it stays visible without blocking the build
-      - dbt_utils.expression_is_true:
-          arguments:
-            expression: "bound_at >= first_carrier_return_at"
-          config:
-            severity: warn
     columns:
       - name: quote_id
         description: Quote id, created when the quote form is opened.

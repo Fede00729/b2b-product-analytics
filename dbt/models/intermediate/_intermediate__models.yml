@@ -93,11 +93,8 @@ models:
       - name: user_id
         description: >
           Product user. Null only for client events from devices that never logged in
-          (warns instead of failing: real traffic has anonymous visitors).
+          (real traffic has anonymous visitors). Watched by the QA check event_without_user, a warn test on qa_check_results.
         data_tests:
-          - not_null:
-              config:
-                severity: warn
           - relationships:
               arguments:
                 to: ref('stg_app__users')

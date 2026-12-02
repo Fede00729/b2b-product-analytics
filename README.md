@@ -32,6 +32,8 @@ flowchart LR
         direction LR
         stg["staging<br/>clean · pseudonymize"] --> int["intermediate<br/>identity · CRM match"]
         int --> marts["marts<br/>funnel · retention · North Star"]
+        int --> qa["qa<br/>data quality checks"]
+        marts --> qa
     end
 
     raw --> stg
@@ -54,10 +56,13 @@ flowchart LR
 | `fct_account_retention` | marts | table | Monthly cohort retention, one row per cohort and month | ✅ |
 | `metric_north_star_weekly` | marts | table | Policies bound per week (North Star) and supporting metrics | ✅ |
 | `dim_accounts` | marts | table | One row per account: product and CRM attributes plus lifetime activity | ✅ |
+| `qa_check_results` | qa | view | One row per record checked by each data quality check: rule, denominator and severity in one place | ✅ |
+| `qa_data_quality_issues` | qa | table | One row per record that fails a check, for a QA dashboard | ✅ |
+| `qa_data_quality_summary` | qa | table | One row per check: records checked, issues and issue rate (checks with no issues show 0) | ✅ |
 
-All models have descriptions and tests: generic ones (`unique`, `not_null`, `relationships`), row rules with [dbt_utils](https://hub.getdbt.com/dbt-labs/dbt_utils/latest/) (`unique_combination_of_columns`, `accepted_range`, `expression_is_true`), and singular tests for business rules (CRM match rate ≥ 85%, funnel steps in order).
+All models have descriptions and tests: generic ones (`unique`, `not_null`, `relationships`), row rules with [dbt_utils](https://hub.getdbt.com/dbt-labs/dbt_utils/latest/) (`unique_combination_of_columns`, `accepted_range`, `expression_is_true`), and singular tests for business rules (CRM match rate ≥ 85%, funnel steps in order). Known data issues live in the `qa` models as data quality checks; the ones with severity `warn` are also dbt tests that warn without blocking the build.
 
-Datasets are split by environment: `dev` builds into `dev_staging`, `dev_intermediate` and `dev_marts`; `prod` builds into `staging`, `intermediate` and `marts`.
+Datasets are split by environment: `dev` builds into `dev_staging`, `dev_intermediate`, `dev_marts` and `dev_qa`; `prod` builds into `staging`, `intermediate`, `marts` and `qa`.
 
 Full docs (models, columns, tests and column-level lineage): https://fede00729.github.io/b2b-product-analytics/
 
@@ -111,5 +116,7 @@ The generated CSVs are not in the repo (they're in `.gitignore`). The history gr
 - [x] Executive dashboard in Looker Studio (one page: KPIs, North Star trend, funnel, retention)
 - [ ] Data & Analytics team dashboard in Looker Studio (Overview, Funnel, Retention & accounts)
 - [x] CI with GitHub Actions: build and test on every push, daily rebuild with the new day of data (which also keeps the sandbox tables from expiring)
-- [ ] Data quality table for a QA dashboard (test warnings as rows)
+- [x] Data quality tables for a QA dashboard (one row per issue, plus a summary per check)
+- [ ] QA page in Looker Studio on top of the `qa` tables
+- [ ] Test results history: load dbt's `run_results.json` into BigQuery after each prod run
 - [ ] Incremental models: daily append plus a monthly restatement that corrects past values (needs DML, so BigQuery billing instead of the sandbox)
