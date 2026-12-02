@@ -26,3 +26,6 @@ models:
     marts:
       +materialized: table
       +schema: marts
+    qa:
+      +materialized: table
+      +schema: qa
