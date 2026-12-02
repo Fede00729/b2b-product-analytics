@@ -79,38 +79,39 @@ models:
 
   - name: fct_account_retention
     description: >
-      Weekly cohort retention of accounts. An account is active in a week (Monday to Sunday)
-      when it submitted at least one quote; its cohort is its first active week.
-      One row per cohort and week since the first one, up to the last complete week of data,
-      so weeks without activity show 0.
+      Monthly cohort retention of accounts. An account is active in a calendar month
+      when it submitted at least one quote; its cohort is its first active month.
+      One row per cohort and month since the first one, up to the last complete month of data,
+      so months without activity show 0. Monthly rather than weekly: with one or two new
+      accounts a week, weekly cohorts are too small to read.
     data_tests:
       - dbt_utils.unique_combination_of_columns:
           arguments:
-            combination_of_columns: [cohort_week, weeks_since_first]
+            combination_of_columns: [cohort_month, months_since_first]
       - dbt_utils.expression_is_true:
           arguments:
             expression: "active_accounts <= cohort_size"
-      # by definition, every account of a cohort is active in its cohort week
+      # by definition, every account of a cohort is active in its cohort month
       - dbt_utils.expression_is_true:
           arguments:
             expression: "retention_rate = 1"
           config:
-            where: "weeks_since_first = 0"
+            where: "months_since_first = 0"
     columns:
-      - name: cohort_week
-        description: Monday of the account's first active week.
+      - name: cohort_month
+        description: First day of the account's first active month.
         data_tests: [not_null]
-      - name: weeks_since_first
-        description: Weeks since the cohort week (0 = the cohort week itself).
+      - name: months_since_first
+        description: Months since the cohort month (0 = the cohort month itself).
         data_tests: [not_null]
-      - name: activity_week
-        description: Monday of the week being measured (cohort_week + weeks_since_first).
+      - name: activity_month
+        description: First day of the month being measured (cohort_month + months_since_first).
         data_tests: [not_null]
       - name: cohort_size
-        description: Accounts whose first active week is cohort_week.
+        description: Accounts whose first active month is cohort_month.
         data_tests: [not_null]
       - name: active_accounts
-        description: Accounts of the cohort that submitted at least one quote in activity_week.
+        description: Accounts of the cohort that submitted at least one quote in activity_month.
         data_tests: [not_null]
       - name: retention_rate
         description: active_accounts / cohort_size, between 0 and 1.
