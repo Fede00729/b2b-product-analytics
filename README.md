@@ -51,7 +51,7 @@ flowchart LR
 | `int_accounts__crm_matched` | intermediate | view | Product accounts matched to the CRM by domain | ✅ |
 | `int_events__unified` | intermediate | view | Client + server events in one stream, pre-login events stitched to their user | ✅ |
 | `fct_quote_funnel` | marts | table | One row per quote, funnel steps and tracking loss | ✅ |
-| `fct_account_retention` | marts | table | Weekly cohort retention, one row per cohort and week | ✅ |
+| `fct_account_retention` | marts | table | Monthly cohort retention, one row per cohort and month | ✅ |
 | `metric_north_star_weekly` | marts | table | Policies bound per week (North Star) and supporting metrics | ✅ |
 | `dim_accounts` | marts | table | One row per account: product and CRM attributes plus lifetime activity | ✅ |
 
@@ -67,9 +67,9 @@ Full docs (models, columns, tests and column-level lineage): https://fede00729.g
 
 <a href="https://datastudio.google.com/reporting/37242ab6-7959-4043-a49d-698709718ea6"><img src="docs/images/executive-dashboard.png" alt="QuoteBridge executive dashboard" width="600"></a>
 
-- **KPIs:** North Star (policies bound), weekly active accounts, quotes submitted and bind rate for the last 4 complete weeks, compared with the previous 4.
+- **KPIs:** North Star (policies bound), weekly active accounts, quotes submitted and bind rate for the last 4 complete weeks, compared with the previous 4. The bind rate only counts quotes submitted 10+ days earlier, since binds can take up to 10 days, and its change is shown in percentage points.
 - **North Star trend** next to weekly active accounts: since late September both fall together while conversion rates stay flat, so the drop comes from accounts going inactive, not from the funnel.
-- **Quote funnel** for the quotes started in the period, and **weekly cohort retention** (cohorts with 5+ accounts).
+- **Quote funnel** for the quotes started in the period, and **monthly cohort retention** (cohorts with 5+ accounts).
 
 ## Run it
 
@@ -104,7 +104,7 @@ The generated CSVs are not in the repo (they're in `.gitignore`). The history gr
 - [x] Identity stitching (`int_identity__anonymous_to_user`)
 - [x] Product ↔ CRM account matching with a match-rate test
 - [x] Quote funnel and client vs server tracking loss
-- [x] Weekly cohort retention
+- [x] Cohort retention (monthly; it was weekly until there were too few new accounts per week)
 - [x] North Star weekly metric
 - [x] Production build (`dbt build --target prod` → `staging`, `intermediate`, `marts`)
 - [x] dbt docs site on GitHub Pages (models, tests and column-level lineage)
