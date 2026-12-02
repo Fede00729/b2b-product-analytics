@@ -67,7 +67,7 @@ Full docs (models, columns, tests and column-level lineage): https://fede00729.g
 
 <a href="https://datastudio.google.com/reporting/37242ab6-7959-4043-a49d-698709718ea6"><img src="docs/images/executive-dashboard.png" alt="QuoteBridge executive dashboard" width="600"></a>
 
-- **KPIs:** North Star (policies bound), weekly active accounts, quotes submitted and bind rate for the last 4 complete weeks, compared with the previous 4.
+- **KPIs:** North Star (policies bound), weekly active accounts, quotes submitted and bind rate for the last 4 complete weeks, compared with the previous 4. The bind rate only counts quotes submitted 10+ days earlier, since binds can take up to 10 days, and its change is shown in percentage points.
 - **North Star trend** next to weekly active accounts: since late September both fall together while conversion rates stay flat, so the drop comes from accounts going inactive, not from the funnel.
 - **Quote funnel** for the quotes started in the period, and **monthly cohort retention** (cohorts with 5+ accounts).
 
