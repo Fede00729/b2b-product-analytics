@@ -9,6 +9,7 @@ The conventions this project follows. They build on the [dbt Labs style guide](h
 | Staging | `models/staging/` | view | One model per source table: rename, recast, clean. The only layer that uses `source()` |
 | Intermediate | `models/intermediate/` | view | Reusable logic that changes the grain or joins sources (identity stitching, CRM matching, unified events) |
 | Marts | `models/marts/` | table | Business entities and metrics, queried by the dashboard |
+| QA | `models/qa/` | table | Data quality checks on intermediate and marts, for a QA dashboard |
 
 - Materialization and schema are set per folder in `dbt_project.yml`. A `config()` block inside a model marks an exception and says why (for example, `stg_app__users` is a table so the salt never lives in a view definition).
 - Every model selects from `ref()` or, in staging only, `source()`. No hard-coded `dataset.table`.
@@ -25,11 +26,13 @@ The conventions this project follows. They build on the [dbt Labs style guide](h
 | `fct_<process>` (rows you aggregate) | `fct_quote_funnel` |
 | `dim_<entity>` (rows you join to) | `dim_accounts` |
 | `metric_<metric>_<grain>` (pre-aggregated metrics) | `metric_north_star_weekly` |
+| `qa_<what it checks>` (data quality) | `qa_data_quality_issues` |
 
 **Files and tests**
 
 - YAML per folder: `_<folder>__models.yml` and `_<folder>__sources.yml`.
 - Singular tests: `tests/<layer>/assert_<what must hold>.sql`, only for rules a generic or `dbt_utils` test can't express.
+- Custom generic tests: `tests/generic/<what must hold>.sql` (`no_data_quality_issues`).
 
 **Columns**
 
@@ -60,7 +63,7 @@ The conventions this project follows. They build on the [dbt Labs style guide](h
 ## Tests and docs
 
 - Every model has a primary key tested with `unique` + `not_null`, or `dbt_utils.unique_combination_of_columns`.
-- Known data issues are tests with `severity: warn`, so they stay visible without blocking the build.
+- Known data issues are checks in `models/qa/qa_check_results.sql`: one CTE per check with its rule (`has_issue`), the records it checks and its severity. A check with severity `warn` also gets a `no_data_quality_issues` test with `severity: warn` on `qa_check_results`, so it stays visible in the build log without blocking it.
 - Every model and column has a description; a column description says what a row means, its unit and any caveat.
 - Metric definitions live in [`docs/metrics.md`](metrics.md).
 
