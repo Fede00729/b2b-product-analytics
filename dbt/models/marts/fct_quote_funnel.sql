@@ -43,5 +43,11 @@ select
     first_carrier_return_at is not null as has_carrier_response,
     bound_at is not null as is_bound,
     -- the server confirms the submit but the client click never arrived (ad blockers, closed tabs)
-    submitted_at is not null and submit_clicked_at is null as is_client_submit_lost
+    submitted_at is not null and submit_clicked_at is null as is_client_submit_lost,
+    -- binds land up to bind_window_days after the submit: until then is_bound can still change.
+    -- Measured against the end of the data (last submitted quote), not today's date
+    coalesce(
+        submitted_at <= timestamp_sub(max(submitted_at) over (), interval {{ var('bind_window_days') }} day),
+        false
+    ) as is_bind_window_closed
 from quotes

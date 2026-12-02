@@ -12,6 +12,8 @@ vars:
   # Salt used to pseudonymize emails. Override in production:
   #   dbt run --vars '{pii_salt: "..."}'  (never commit the real value)
   pii_salt: "local-dev-salt"
+  # Days a submitted quote can take to bind: until then its bind outcome is not final
+  bind_window_days: 10
 
 models:
   quotebridge_analytics:

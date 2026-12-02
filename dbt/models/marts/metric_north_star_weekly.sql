@@ -9,7 +9,8 @@ data_range as (
         date_sub(
             date_trunc(date_add(max(date(submitted_at)), interval 1 day), week(monday)),
             interval 1 week
-        ) as last_complete_week
+        ) as last_complete_week,
+        max(submitted_at) as last_submitted_at
     from quotes
 ),
 
@@ -67,8 +68,13 @@ select
     safe_divide(started_quotes.started_quotes_submitted, started_quotes.quotes_started) as quote_submit_rate,
     safe_divide(submitted_quotes.carrier_quotes_returned, submitted_quotes.carriers_requested) as carrier_response_rate,
     safe_divide(submitted_quotes.quotes_bound, submitted_quotes.quotes_with_response) as bind_rate,
-    safe_divide(submitted_quotes.client_submits_lost, submitted_quotes.quotes_submitted) as client_tracking_loss
+    safe_divide(submitted_quotes.client_submits_lost, submitted_quotes.quotes_submitted) as client_tracking_loss,
+    -- final once the bind window of the week's last quote is inside the data
+    timestamp(
+        date_add(date_add(weeks.week_start, interval 1 week), interval {{ var('bind_window_days') }} day)
+    ) <= data_range.last_submitted_at as is_bind_rate_mature
 from weeks
+cross join data_range
 left join started_quotes
     on weeks.week_start = started_quotes.week_start
 left join submitted_quotes
