@@ -34,6 +34,8 @@ jobs:
           service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
       - name: Install dbt packages
         run: uv run dbt deps
+      - name: Check raw data freshness
+        run: uv run dbt source freshness --profiles-dir ci --target ci
       - name: Build and test (ci_* datasets)
         run: uv run dbt build --profiles-dir ci --target ci
 
@@ -63,6 +65,9 @@ jobs:
           done
       - name: Install dbt packages
         run: uv run dbt deps
+        working-directory: dbt
+      - name: Check raw data freshness
+        run: uv run dbt source freshness --profiles-dir ci --target prod
         working-directory: dbt
       - name: Build and test prod
         run: |
