@@ -94,7 +94,7 @@ uv run dbt build --target prod    # prod
 
 dbt looks for a profile called `quotebridge_analytics` in `~/.dbt/profiles.yml`. Copy the block from [`dbt/profiles.example.yml`](dbt/profiles.example.yml) and set your GCP project. It signs in with your Google account and impersonates a service account, so there is no key file to keep safe (CI does the same through Workload Identity Federation).
 
-The generated CSVs are not in the repo (they're in `.gitignore`). The history grows every day: data runs from `--start` to yesterday, and each account and user has its own seed, so a new run only adds days and never changes the past. Quotes submitted in the last days may still be waiting for carrier prices or a bind, as in a real product.
+The generated CSVs are not in the repo (they're in `.gitignore`). The history grows every day: data runs from `--start` to yesterday, and each account and user has its own seed, so a new run only adds days and never changes the past. Quotes submitted in the last days may still be waiting for carrier prices or a bind, as in a real product. The data also has a planted story to find: from late September a competitor takes customers, so existing accounts churn (enterprise the most) and fewer new ones sign up, while conversion rates stay the same.
 
 ## Roadmap
 
