@@ -62,6 +62,8 @@ jobs:
           bq --project_id=${GCP_PROJECT_ID} mk -f --location=US --dataset ${GCP_PROJECT_ID}:raw
           for t in app_accounts app_users crm_accounts frontend_events server_events; do
             bq --project_id=${GCP_PROJECT_ID} load --replace --autodetect --source_format=CSV raw.${t} data/raw/${t}.csv
+            # --replace keeps the old expiration: renew it to 60 days from now (the sandbox max)
+            bq --project_id=${GCP_PROJECT_ID} update --expiration 5184000 raw.${t}
           done
       - name: Install dbt packages
         run: uv run dbt deps
