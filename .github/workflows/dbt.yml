@@ -61,10 +61,10 @@ jobs:
         run: |
           bq --project_id=${GCP_PROJECT_ID} mk -f --location=US --dataset ${GCP_PROJECT_ID}:raw
           for t in app_accounts app_users crm_accounts frontend_events server_events; do
+            # the sandbox expires tables 60 days after creation and --replace keeps the creation time:
+            # drop the table first so every load starts a new 60-day window
+            bq --project_id=${GCP_PROJECT_ID} rm -f -t raw.${t}
             bq --project_id=${GCP_PROJECT_ID} load --replace --autodetect --source_format=CSV raw.${t} data/raw/${t}.csv
-            # --replace keeps the old expiration: renew it to 59 days from now
-            # (the sandbox max is 60; exactly 60 fails when the runner clock is ahead)
-            bq --project_id=${GCP_PROJECT_ID} update --expiration 5097600 raw.${t}
           done
       - name: Install dbt packages
         run: uv run dbt deps
