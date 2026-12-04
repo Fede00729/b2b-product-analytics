@@ -38,6 +38,9 @@ jobs:
         run: uv run dbt source freshness --profiles-dir ci --target ci
       - name: Build and test (ci_* datasets)
         run: uv run dbt build --profiles-dir ci --target ci
+      # build the pipeline health page too, so a change that breaks it fails here; PRs don't publish it
+      - name: Check the pipeline health page builds
+        run: uv run ../dashboards/pipeline_health.py --dataset ci_monitoring --output ${{ runner.temp }}/health/index.html
 
   prod:
     if: github.event_name != 'pull_request'
@@ -103,6 +106,9 @@ jobs:
         run: |
           uv run dbt compile --profiles-dir ci --target prod --static-analysis strict --generate-info-schema
           uv run dbt docs generate --profiles-dir ci --target prod --no-compile --output-dir site
+      # pipeline health page, published next to the docs at /health/
+      - name: Build the pipeline health page
+        run: uv run ../dashboards/pipeline_health.py --output site/health/index.html
       - uses: actions/upload-pages-artifact@v5
         with:
           path: dbt/site

@@ -148,8 +148,9 @@ models:
 
   - name: fct_table_storage
     description: >
-      One row per table or view in every dataset of the project, with its rows and size: a snapshot
-      taken on every build (a table, not a view, see the model). The sandbox stores up to 10 GiB for free.
+      One row per table or view in every dataset of the project, with its rows, size and expiration: a
+      snapshot taken on every build (a table, not a view, see the model). The sandbox stores up to 10 GiB
+      for free and deletes tables and views 60 days after they are created.
     data_tests:
       - dbt_utils.unique_combination_of_columns:
           arguments:
@@ -171,8 +172,15 @@ models:
         description: Rows in the table (0 for views).
       - name: size_bytes
         description: Logical size in bytes (0 for views).
+      - name: created_at
+        description: When the table or view was created (dbt recreates it on every build).
       - name: last_modified_at
         description: When the table was last written.
+      - name: expires_at
+        description: >
+          When BigQuery will delete the table or view. The sandbox sets it to 60 days after creation and
+          dbt renews it on every build, so it only gets close for objects that stop being rebuilt
+          (prod if the daily run stops; dev and ci when nobody builds them). Null when it doesn't expire.
       - name: checked_at
         description: >
           When this snapshot was taken. If the build that refreshes it fails, the table keeps

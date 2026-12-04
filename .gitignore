@@ -2,6 +2,7 @@ data/raw/
 dbt/target/
 dbt/dbt_packages/
 dbt/logs/
+dashboards/build/
 profiles.yml
 .venv/
 __pycache__/

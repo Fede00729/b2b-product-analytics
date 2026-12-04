@@ -19,7 +19,7 @@ QuoteBridge lets insurance agencies request quotes from several carriers, compar
 - **Pseudonymization:** emails are hashed with a secret-keyed SHA-256 in staging; no raw personal data reaches the marts ([why and how](docs/pseudonymization.md)).
 - **Modeling in dbt:** staging → intermediate → marts, with tests and documentation, following a written [style guide](docs/style_guide.md).
 - **Product metrics:** North Star, funnel, cohort retention ([definitions](docs/metrics.md)).
-- **Dashboard:** an [executive summary](#dashboard) in Looker Studio on top of the marts.
+- **Dashboards:** an [executive summary](#executive-summary) in Looker Studio on top of the marts, and a [pipeline health page](#pipeline-health) on GitHub Pages on top of the monitoring models.
 
 ## Architecture
 
@@ -41,6 +41,7 @@ flowchart LR
     jobs[("BigQuery<br/>job history")] --> mon
     dbt -.->|every query| jobs
     marts --> looker["Looker Studio"]
+    mon --> health["Pipeline health page<br/>GitHub Pages"]
 ```
 
 ## Models
@@ -75,7 +76,11 @@ Datasets are split by environment: `dev` builds into `dev_staging`, `dev_interme
 
 Full docs (models, columns, tests and column-level lineage): https://fede00729.github.io/b2b-product-analytics/
 
-## Dashboard
+## Dashboards
+
+Two dashboards for two audiences: business results for leadership and product, pipeline health for the data team.
+
+### Executive summary
 
 [Executive summary](https://datastudio.google.com/reporting/37242ab6-7959-4043-a49d-698709718ea6) in Looker Studio (now Data Studio), built on the prod marts and open to anyone with the link.
 
@@ -84,6 +89,16 @@ Full docs (models, columns, tests and column-level lineage): https://fede00729.g
 - **KPIs:** North Star (policies bound), weekly active accounts, quotes submitted and bind rate for the last 4 complete weeks, compared with the previous 4. The bind rate only counts quotes submitted 10+ days earlier, since binds can take up to 10 days, and its change is shown in percentage points.
 - **North Star trend** next to weekly active accounts: since late September both fall together while conversion rates stay flat, so the drop comes from accounts going inactive, not from the funnel.
 - **Quote funnel** for the quotes started in the period, and **monthly cohort retention** (cohorts with 5+ accounts).
+
+### Pipeline health
+
+[Pipeline health](https://fede00729.github.io/b2b-product-analytics/health/): a static page that [`dashboards/pipeline_health.py`](dashboards/pipeline_health.py) builds from the `monitoring` models after every prod run and publishes next to the dbt docs.
+
+- **Last prod build**, how long ago it ended (computed when the page opens, so a missed run shows), BigQuery errors and whether dbt skipped models.
+- **Free tier limits** the project could run into: queries this month with a month-end projection (1 TiB), storage (10 GiB), the sandbox's 60-day table expiration, and GitHub turning off scheduled runs after 60 days without commits.
+- **Build duration and compute per model** over time, with the builds that used much more compute than usual, and **GiB billed per day** by workload.
+
+It is a static page on purpose: BigQuery is queried once per prod run, and opening or refreshing the page costs nothing.
 
 ## Run it
 
@@ -104,6 +119,10 @@ uv run dbt deps                   # install dbt packages (dbt_utils)
 uv run dbt debug
 uv run dbt build                  # dev
 uv run dbt build --target prod    # prod
+
+# 4. Build the pipeline health page (needs the monitoring models)
+cd ..
+GCP_PROJECT_ID=YOUR_GCP_PROJECT uv run dashboards/pipeline_health.py --dataset dev_monitoring   # writes dashboards/build/index.html
 ```
 
 dbt looks for a profile called `quotebridge_analytics` in `~/.dbt/profiles.yml`. Copy the block from [`dbt/profiles.example.yml`](dbt/profiles.example.yml) and set your GCP project. It signs in with your Google account and impersonates a service account, so there is no key file to keep safe (CI does the same through Workload Identity Federation).
@@ -128,6 +147,6 @@ The generated CSVs are not in the repo (they're in `.gitignore`). The history gr
 - [x] Data quality tables for a QA dashboard (one row per issue, plus a summary per check)
 - [ ] QA page in Looker Studio on top of the `qa` tables
 - [x] Pipeline monitoring from BigQuery's job history: runs, model build times, usage against the free tier, storage
-- [ ] Pipeline health page in Looker Studio on top of the `monitoring` models
+- [x] Pipeline health page: static HTML on GitHub Pages, rebuilt by every prod run (no queries when it's opened)
 - [ ] Test results history: load dbt's `run_results.json` into BigQuery after each prod run (pass / warn / fail per run)
 - [ ] Incremental models: daily append plus a monthly restatement that corrects past values (needs DML, so BigQuery billing instead of the sandbox)

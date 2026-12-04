@@ -13,7 +13,7 @@ The conventions this project follows. They build on the [dbt Labs style guide](h
 | Monitoring | `models/monitoring/` | view | Pipeline health from BigQuery's job history: runs, build times, usage, storage. Views, so they stay current when the prod run fails |
 
 - Materialization and schema are set per folder in `dbt_project.yml`. A `config()` block inside a model marks an exception and says why (for example, `stg_app__users` is a table so the salt never lives in a view definition).
-- Every model selects from `ref()` or, in staging only, `source()`. No hard-coded `dataset.table`. The one exception is `fct_table_storage`, which reads every dataset's `__TABLES__` through the `bigquery_tables_in_project` macro because the list of datasets is only known at run time.
+- Every model selects from `ref()` or, in staging only, `source()`. No hard-coded `dataset.table`. The one exception is `fct_table_storage`, which reads every dataset's `__TABLES__` and table options through the `bigquery_union_by_dataset` macro because the list of datasets is only known at run time.
 - Marts read from intermediate or other marts; reading staging directly is fine when the mart only needs the clean data (`dim_accounts` counting users).
 
 ## Naming
