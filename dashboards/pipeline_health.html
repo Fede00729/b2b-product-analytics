@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QuoteBridge · Pipeline health</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<script src="https://cdn.plot.ly/plotly-$plotly_version.min.js" charset="utf-8"></script>
+<style>
+  /* Layout: a header, then the dashboard as one board: status tiles, then panels from summary to detail */
+  :root {
+    --bg: #f4f6f9; --surface: #ffffff; --fg: #18212d; --muted: #5a6677; --line: #c3ccd8;
+    --accent: #1f63c9; --accent-soft: #e3ecfa;
+    --ok: #1d7a4a; --ok-soft: #e1f2e8; --warn: #a35a00; --warn-soft: #fbedd9; --bad: #b3261e; --bad-soft: #fbe3e1;
+    --font-body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #11161d; --surface: #19202a; --fg: #e3e8ef; --muted: #98a3b3; --line: #37414f;
+      --accent: #6ea2ff; --accent-soft: #1d2b44;
+      --ok: #5cc88d; --ok-soft: #15301f; --warn: #f0a94a; --warn-soft: #3a2a12; --bad: #f2867e; --bad-soft: #3d1a17;
+      color-scheme: dark;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.55 var(--font-body); }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 40px 16px 64px; display: grid; gap: 24px; }
+  header { display: grid; gap: 8px; max-width: 72ch; }
+  .eyebrow { font-family: var(--font-mono); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+  h1 { margin: 0; font-size: 30px; line-height: 1.2; font-weight: 600; }
+  h3 { margin: 0; font-size: 14px; font-weight: 600; }
+  /* panel titles: a step above body text, with a rule that separates them from the content */
+  .panel h3 { font-size: 16px; line-height: 1.3; color: var(--fg); letter-spacing: -0.005em;
+              padding-bottom: 8px; margin-bottom: 4px; border-bottom: 1px solid var(--line); }
+  p { margin: 0; }
+  a { color: var(--accent); }
+  code, .mono { font-family: var(--font-mono); font-size: .9em; }
+  .lede { color: var(--muted); }
+
+  .board { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 20px; display: grid; gap: 16px; min-width: 0; }
+  .board-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px; border-bottom: 1px solid var(--line); padding-bottom: 12px; }
+  .board-head strong { font-size: 17px; }
+  .board-head span { font-size: 12px; color: var(--muted); font-family: var(--font-mono); }
+
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
+  .tile, .panel { border: 1px solid var(--line); border-radius: 8px; padding: 14px; display: grid; gap: 6px; align-content: start; min-width: 0; background: var(--surface); }
+  .tile .k { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+  .tile .v { font-size: 24px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.2; }
+  .tile .v small { font-size: 14px; font-weight: 400; color: var(--muted); }
+  .from { font-family: var(--font-mono); font-size: 11.5px; color: var(--muted); }
+  .from a { color: var(--accent); text-decoration: none; }
+  .from a:hover { text-decoration: underline; }
+  .hint { font-size: 12.5px; color: var(--muted); }
+  .pill { justify-self: start; font-size: 12px; font-weight: 500; padding: 2px 8px; border-radius: 999px; }
+  .pill.ok { background: var(--ok-soft); color: var(--ok); }
+  .pill.warn { background: var(--warn-soft); color: var(--warn); }
+  .pill.bad { background: var(--bad-soft); color: var(--bad); }
+  .meter { height: 6px; border-radius: 3px; background: var(--bg); border: 1px solid var(--line); overflow: hidden; }
+  .meter i { display: block; height: 100%; background: var(--accent); }
+
+  .panels { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 12px; }
+  .panels.even { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  @media (max-width: 760px) { .panels, .panels.even { grid-template-columns: minmax(0, 1fr); } }
+
+  .takeaway { font-size: 15px; font-weight: 500; }
+  .stack { display: flex; height: 14px; border-radius: 3px; overflow: hidden; }
+  .stack i { display: block; height: 100%; }
+  .stack i + i { border-left: 2px solid var(--surface); }
+  .split { display: grid; gap: 6px; font-size: 13px; }
+  .split-row { display: grid; grid-template-columns: 12px minmax(0, 1fr) 72px 40px; gap: 8px; align-items: center; font-variant-numeric: tabular-nums; }
+  .split-row .num { text-align: right; }
+  .swatch { width: 10px; height: 10px; border-radius: 2px; }
+
+  /* one grid for every row, so the bars line up */
+  .limits { display: grid; grid-template-columns: minmax(120px, auto) minmax(120px, 1fr) auto; gap: 2px 12px; align-items: center; font-size: 13px; }
+  .limit { display: contents; }
+  .limit-name { font-weight: 500; }
+  .limit-name .hint { font-weight: 400; }
+  .limit-value { grid-column: 2; color: var(--muted); font-size: 12px; min-width: 0; margin-bottom: 10px; }
+  /* explicit columns: the detail sits under the bar only, and each limit starts on a new row */
+  .limit-name { grid-column: 1; grid-row: span 2; align-self: start; padding-top: 1px; }
+  .limit .bullet { grid-column: 2; }
+  .limit .pill { grid-column: 3; justify-self: end; }
+  .bullet { position: relative; height: 12px; background: var(--bg); border: 1px solid var(--line); border-radius: 3px; overflow: hidden; }
+  .bullet i { position: absolute; top: 0; bottom: 0; }
+  .bullet .used { left: 0; background: var(--accent); }
+  .bullet .range { background: var(--accent-soft); }
+  .bullet .mark { width: 2px; margin-left: -1px; background: var(--accent); }
+  @media (max-width: 760px) { .limits { grid-template-columns: minmax(0, 1fr) auto; } .limit-name { grid-row: auto; } .limit .pill { grid-column: 2; } .limit .bullet, .limit .limit-value { grid-column: 1 / -1; } }
+  .table-wrap { overflow-x: auto; }
+  table.compute { table-layout: fixed; }
+  table.compute th, table.compute td { padding: 4px 6px; vertical-align: middle; overflow: hidden; text-overflow: ellipsis; }
+  details.more summary { cursor: pointer; color: var(--accent); font-size: 13px; padding: 8px 6px 4px; }
+  details.more summary:hover { text-decoration: underline; }
+  details.more table.compute thead { display: none; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .spark { display: block; width: 100%; max-width: 360px; height: auto; }
+  .spark-line { fill: none; stroke: var(--accent); stroke-width: 1.5; }
+  .spark-threshold { fill: none; stroke: var(--warn); stroke-width: 1; stroke-dasharray: 3 3; }
+  .spark-dot { fill: var(--accent); }
+  .spark-slow { fill: var(--warn); }
+  .spark { cursor: crosshair; }
+  .spark circle.active { stroke: var(--fg); stroke-width: 2; }
+  /* one tooltip for the whole page, same colors as the Plotly hover labels (TIP_* in the script) */
+  .tip { position: fixed; z-index: 10; pointer-events: none; background: #18212d; color: #ffffff;
+         font: 12px/1.45 var(--font-body); padding: 5px 8px; border-radius: 4px; white-space: pre-line; max-width: 340px; }
+  .tip.warn { background: #b45309; }
+  .tip.bad { background: #b3261e; }
+  [data-tip] { cursor: default; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th { font-weight: 500; color: var(--muted); font-size: 12px; }
+  td.num, th.num { text-align: right; }
+
+  footer { font-size: 13px; color: var(--muted); max-width: 80ch; }
+  @media print {
+    body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .tile, .panel { break-inside: avoid; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="eyebrow">QuoteBridge · data platform</div>
+    <h1>Pipeline health</h1>
+    <p class="lede">Is the daily pipeline running, how heavy are the models, and how much of the BigQuery free tier does it use.
+      Built by the prod workflow from the dbt <code>monitoring</code> models; opening the page runs no queries.
+      <a href="../">dbt docs</a> · <a href="https://github.com/Fede00729/b2b-product-analytics">repository</a></p>
+  </header>
+
+  <div class="board">
+    <div class="board-head">
+      <strong>Pipeline health</strong>
+      <span>data as of $generated_at</span>
+    </div>
+
+    <div class="tiles">
+      <div class="tile">
+        <div class="k">Last prod run</div>
+        <div class="v" id="age">–</div>
+        <div class="hint">Started $last_run_started · $last_run_duration s</div>
+        <span class="pill" id="age-pill">–</span>
+        <div class="from">Source: <a href="$models_url/pipeline_status.sql">pipeline_status</a></div>
+      </div>
+      <div class="tile">
+        <div class="k">BigQuery errors in last run</div>
+        <div class="v">$errored_jobs <small>of $models_built models</small></div>
+        <span class="pill $completeness_class">$completeness_label</span>
+        <div class="from">Source: <a href="$models_url/pipeline_status.sql">pipeline_status</a></div>
+      </div>
+      <div class="tile">
+        <div class="k">Query quota this month</div>
+        <div class="v">$month_pct <small>of 1 TiB free</small></div>
+        <div class="meter"$quota_tip><i style="width: $month_bar%"></i></div>
+        <div class="hint">Projected $forecast_p50 by $forecast_month_end (busy month: $forecast_p90)</div>
+        <div class="from">Source: <a href="$models_url/metric_bigquery_usage_daily.sql">metric_bigquery_usage_daily</a></div>
+      </div>
+      <div class="tile">
+        <div class="k">Storage</div>
+        <div class="v">$storage_mib MiB <small>of 10 GiB free</small></div>
+        <div class="meter"$storage_tip><i style="width: $storage_bar%"></i></div>
+        <div class="from">Source: <a href="$models_url/fct_table_storage.sql">fct_table_storage</a></div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h3>Compute per model (slot-ms)</h3>
+      <p class="hint legend">
+        <span><svg width="22" height="8" aria-hidden="true"><line class="spark-line" x1="1" y1="4" x2="21" y2="4"/></svg>compute of each prod build</span>
+        <span><svg width="22" height="8" aria-hidden="true"><line class="spark-threshold" x1="1" y1="4" x2="21" y2="4"/></svg>slow threshold: $slowdown_ratio × median of the previous 7 builds</span>
+        <span><svg width="8" height="8" aria-hidden="true"><circle class="spark-slow" cx="4" cy="4" r="3"/></svg>slower than usual</span>
+        <span>Shown: models whose last build was slow, then the heaviest. A short line is a new model with few builds. Ratio: last build ÷ median of the 7 before it.</span>
+      </p>
+      <div class="table-wrap">$compute_table</div>
+      <div class="from">Source: <a href="$models_url/fct_dbt_model_builds.sql">fct_dbt_model_builds</a> · is_slower_than_usual</div>
+    </div>
+
+    <div class="panels">
+      <div class="panel">
+        <h3>Free tier limits</h3>
+        <div class="limits">$limits</div>
+        <p class="hint">The query projection resamples the last $forecast_window complete days: each remaining day takes the total of a random one, 2,000 times over.
+          The dark mark is the median month, the light band reaches a busy month (90th percentile). Past 1 TiB, sandbox queries fail.</p>
+        <div class="from">Source: <a href="$models_url/metric_bigquery_usage_daily.sql">metric_bigquery_usage_daily</a> · <a href="$models_url/fct_table_storage.sql">fct_table_storage</a> · git log</div>
+      </div>
+      <div class="panel">
+        <h3>Where this month's queries go</h3>
+        <p class="takeaway">Development (dbt in ci and dev) is $development_share of the month.</p>
+        <div class="stack">$split_stack</div>
+        <div class="split">$split_legend</div>
+        <p class="hint">Share of the $month_gib GiB billed this month through yesterday ($month_pct of the free 1 TiB). Small queries bill at least 10 MB per table read, so tests on small tables add up. Real cost in the sandbox: $$0.</p>
+        <div class="from">Source: <a href="$models_url/metric_bigquery_usage_daily.sql">metric_bigquery_usage_daily</a></div>
+      </div>
+    </div>
+
+    <div class="panels even">
+      <div class="panel">
+        <h3>Prod run duration</h3>
+        <p class="hint">A red cross marks a run with BigQuery errors or fewer models than the run before (models dbt skipped). Failed tests and steps outside dbt don't show here.</p>
+        $runs_chart
+        <div class="from">Source: <a href="$models_url/fct_dbt_runs.sql">fct_dbt_runs</a></div>
+      </div>
+      <div class="panel">
+        <h3>GiB billed per day</h3>
+        <p class="hint">By workload: dbt per environment, Looker Studio, ad hoc queries.</p>
+        $usage_chart
+        <div class="from">Source: <a href="$models_url/metric_bigquery_usage_daily.sql">metric_bigquery_usage_daily</a></div>
+      </div>
+    </div>
+
+    <div class="panels even">
+      <div class="panel">
+        <h3>Slower than usual · latest 5 prod builds</h3>
+        <div class="table-wrap">$slow_table</div>
+        <div class="from">Source: <a href="$models_url/fct_dbt_model_builds.sql">fct_dbt_model_builds</a></div>
+      </div>
+      <div class="panel">
+        <h3>Largest tables · top 5</h3>
+        <div class="table-wrap">$storage_table</div>
+        <p class="hint">Prod and raw only; the dev and ci copies add $copies_mib MiB. Snapshot of $storage_checked.</p>
+        <div class="from">Source: <a href="$models_url/fct_table_storage.sql">fct_table_storage</a></div>
+      </div>
+    </div>
+  </div>
+
+  <footer>Each block links to the SQL of the dbt model it reads; column descriptions and tests are in the <a href="../">dbt docs</a>. Synthetic data on the BigQuery sandbox.</footer>
+</div>
+<script>
+  // hours since the last prod run, computed when the page opens: a page built
+  // by the last successful run still shows how long ago that run was
+  (function () {
+    var run = $last_run_json;
+    var age = document.getElementById("age");
+    var pill = document.getElementById("age-pill");
+    if (!run.endedAt) { age.textContent = "none"; pill.textContent = "No prod run found"; pill.className = "pill bad"; return; }
+    var hours = (Date.now() - new Date(run.endedAt).getTime()) / 36e5;
+    age.textContent = hours < 1 ? Math.round(hours * 60) + " min ago" : hours.toFixed(1) + " h ago";
+    var overdue = hours > run.maxHours;
+    pill.textContent = overdue ? "Overdue: no run in " + run.maxHours + " h" : "On schedule";
+    pill.className = "pill " + (overdue ? "bad" : "ok");
+  })();
+
+  // page tooltip: sparklines show the build nearest to the mouse, bars show their data-tip
+  (function () {
+    var tip = document.createElement("div");
+    tip.className = "tip";
+    tip.hidden = true;
+    document.body.appendChild(tip);
+    function show(el, e) {
+      tip.textContent = el.getAttribute("data-tip");
+      tip.className = "tip " + (el.getAttribute("data-level") || "");
+      tip.hidden = false;
+      var x = e.clientX + 12;
+      if (x + tip.offsetWidth > window.innerWidth - 8) { x = e.clientX - tip.offsetWidth - 12; }
+      tip.style.left = x + "px";
+      tip.style.top = (e.clientY - tip.offsetHeight - 10) + "px";
+    }
+    function hide() { tip.hidden = true; }
+
+    document.querySelectorAll("svg.spark").forEach(function (svg) {
+      var dots = Array.prototype.slice.call(svg.querySelectorAll("circle[data-tip]"));
+      function clear() { dots.forEach(function (d) { d.classList.remove("active"); }); }
+      svg.addEventListener("mousemove", function (e) {
+        var box = svg.getBoundingClientRect();
+        var x = (e.clientX - box.left) / box.width * svg.viewBox.baseVal.width;
+        var nearest = null, distance = Infinity;
+        dots.forEach(function (d) {
+          var dx = Math.abs(d.cx.baseVal.value - x);
+          if (dx < distance) { distance = dx; nearest = d; }
+        });
+        clear();
+        if (!nearest) { return; }
+        nearest.classList.add("active");
+        show(nearest, e);
+      });
+      svg.addEventListener("mouseleave", function () { hide(); clear(); });
+    });
+
+    document.querySelectorAll("[data-tip]:not(circle)").forEach(function (el) {
+      el.addEventListener("mousemove", function (e) { show(el, e); });
+      el.addEventListener("mouseleave", hide);
+    });
+  })();
+
+  // charts take their text and grid colors from the page theme (light or dark)
+  (function () {
+    function applyTheme() {
+      var css = getComputedStyle(document.documentElement);
+      var muted = css.getPropertyValue("--muted").trim();
+      var line = css.getPropertyValue("--line").trim();
+      document.querySelectorAll(".js-plotly-plot").forEach(function (plot) {
+        var update = {
+          "font.color": muted, "xaxis.gridcolor": line, "yaxis.gridcolor": line,
+          "xaxis.linecolor": line, "yaxis.linecolor": line, "legend.font.color": muted
+        };
+        Plotly.relayout(plot, update);
+      });
+    }
+    window.addEventListener("load", applyTheme);
+    window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", applyTheme);
+  })();
+</script>
+</body>
+</html>
