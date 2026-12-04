@@ -1,0 +1,180 @@
+version: 2
+
+models:
+  - name: fct_dbt_runs
+    description: >
+      One row per dbt run (invocation) in any target, built from its BigQuery jobs.
+      A view, like the rest of monitoring, so it is current even when the prod run fails.
+      Only what reached BigQuery shows: a workflow that fails before dbt starts (for example in the
+      bq load step) leaves no row, and failed tests or stale sources are not errors here (see
+      pipeline_status). Tests in this folder only warn: monitoring must not fail the build.
+    columns:
+      - name: invocation_id
+        description: dbt invocation id.
+        data_tests: [unique, not_null]
+      - name: target_name
+        description: dbt target (dev, ci or prod).
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [dev, ci, prod]
+      - name: run_type
+        description: >
+          build (created models or ran tests), freshness (dbt source freshness, a separate run before
+          each build in CI and prod) or other (dbt show, compile, a lone drop and similar).
+      - name: started_at
+        description: When the first job of the run started.
+      - name: ended_at
+        description: When the last job of the run finished.
+      - name: duration_seconds
+        description: From the first job start to the last job end. Leaves out dbt's own startup time.
+      - name: jobs
+        description: BigQuery jobs the run submitted.
+      - name: models_built
+        description: Models created or replaced (tables and views), one job each.
+      - name: tests_run
+        description: Data tests run. A failing test still runs fine as a query, so test results are not here.
+      - name: errored_jobs
+        description: Jobs that failed in BigQuery (a model that didn't build, a broken query).
+      - name: has_error
+        description: True when any job of the run failed in BigQuery.
+      - name: is_incomplete
+        description: >
+          True when a build created fewer models than the previous build of the same target: the trace
+          that skipped models (downstream of a failed model or error test) leave in the job history.
+          Meaningful for ci and prod, which build everything; dev builds are often partial. Removing a
+          model flags one build.
+      - name: slot_ms
+        description: Compute used by the whole run, in slot-milliseconds.
+      - name: bytes_billed
+        description: Bytes billed by the whole run.
+
+  - name: fct_dbt_model_builds
+    description: >
+      One row per model build (the job that created or replaced the table or view), in any target,
+      compared with the same model's previous 7 builds in the same target.
+    columns:
+      - name: job_id
+        description: BigQuery job id of the build.
+        data_tests: [unique, not_null]
+      - name: invocation_id
+        description: dbt run the build belongs to (see fct_dbt_runs).
+      - name: target_name
+        description: dbt target (dev, ci or prod).
+      - name: model_name
+        description: dbt model.
+        data_tests: [not_null]
+      - name: materialization
+        description: table or view.
+      - name: started_at
+        description: When the build started.
+      - name: duration_ms
+        description: Wall-clock build time in milliseconds (mostly BigQuery overhead at this size).
+      - name: slot_ms
+        description: Compute used by the build, in slot-milliseconds.
+      - name: bytes_processed
+        description: Bytes the build read. Grows with the source tables, so it shows data growth per model.
+      - name: bytes_billed
+        description: Bytes billed by the build.
+      - name: has_error
+        description: True when the build failed.
+      - name: previous_builds
+        description: Previous builds of the same model and target in the baseline (up to 7) that reported slot time.
+      - name: median_previous_slot_ms
+        description: Median slot_ms of those previous builds.
+      - name: slot_ms_vs_median
+        description: slot_ms / median_previous_slot_ms (2 = twice the usual compute).
+      - name: is_slower_than_usual
+        description: >
+          True when the build used more than slowdown_ratio (1.5) times the usual compute and at least
+          slowdown_min_slot_ms (2,000) more, with at least 3 previous builds. After a lasting change the
+          baseline catches up within a few builds and the flag turns off.
+
+  - name: metric_bigquery_usage_daily
+    description: >
+      BigQuery usage per day and workload (dbt per target, Looker Studio, ad hoc queries, loads),
+      with a row for every day and workload so days without jobs show 0. Stops yesterday, the last
+      complete day. The sandbox is free up to 1 TiB of queries per month: compare gib_billed with that.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [usage_date, workload]
+    columns:
+      - name: usage_date
+        description: Day the jobs were submitted (UTC).
+        data_tests: [not_null]
+      - name: workload
+        description: dbt_prod, dbt_ci, dbt_dev, looker_studio, ad_hoc or bq_load.
+        data_tests: [not_null]
+      - name: jobs
+        description: Jobs submitted that day.
+      - name: gib_billed
+        description: GiB billed that day (load jobs are free).
+      - name: slot_hours
+        description: Compute used that day, in slot-hours.
+      - name: cost_usd_equivalent
+        description: >
+          What gib_billed would cost at the on-demand list price (var bigquery_usd_per_tib), ignoring
+          the free tier. The sandbox actually costs $0.
+
+  - name: pipeline_status
+    description: >
+      One row: the last prod build and how long ago it ended, computed when the view is queried.
+      If the daily prod workflow stops or fails before dbt runs, nothing new reaches the job history,
+      so hours_since_last_run keeps growing and is_last_run_overdue turns true.
+    columns:
+      - name: last_run_invocation_id
+        description: dbt invocation id of the last prod build.
+        data_tests: [not_null]
+      - name: last_run_started_at
+        description: When it started.
+      - name: last_run_ended_at
+        description: When it ended.
+      - name: last_run_duration_seconds
+        description: How long it took, in seconds.
+      - name: last_run_models_built
+        description: Models it built.
+      - name: last_run_errored_jobs
+        description: >
+          Jobs that failed in BigQuery in it. 0 doesn't mean the workflow passed: failed tests, stale
+          sources and steps outside dbt leave no BigQuery error.
+      - name: last_run_is_incomplete
+        description: True when it built fewer models than the prod build before it (see fct_dbt_runs.is_incomplete).
+      - name: hours_since_last_run
+        description: Hours from its end to the moment the view is queried.
+      - name: is_last_run_overdue
+        description: True when hours_since_last_run is above var prod_run_max_hours (26, a daily schedule plus margin).
+        data_tests: [not_null]
+
+  - name: fct_table_storage
+    description: >
+      One row per table or view in every dataset of the project, with its rows and size: a snapshot
+      taken on every build (a table, not a view, see the model). The sandbox stores up to 10 GiB for free.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [dataset_id, table_id]
+    columns:
+      - name: dataset_id
+        description: BigQuery dataset.
+        data_tests: [not_null]
+      - name: table_id
+        description: Table or view.
+        data_tests: [not_null]
+      - name: environment
+        description: >
+          raw, dev or ci (dataset name prefix), prod (a custom schema of this project's models, read from
+          the dbt graph) or other (any dataset dbt doesn't manage).
+      - name: table_type
+        description: table, view, external or other.
+      - name: row_count
+        description: Rows in the table (0 for views).
+      - name: size_bytes
+        description: Logical size in bytes (0 for views).
+      - name: last_modified_at
+        description: When the table was last written.
+      - name: checked_at
+        description: >
+          When this snapshot was taken. If the build that refreshes it fails, the table keeps
+          the previous snapshot: an old checked_at means the sizes are stale.
+        data_tests: [not_null]
