@@ -120,3 +120,77 @@ models:
         description: Sales rep that owns the account.
       - name: crm_created_date
         description: Date the CRM record was created.
+
+  - name: stg_bigquery__jobs
+    description: >
+      One row per finished BigQuery job of the last monitoring_history_days (90) days, from
+      INFORMATION_SCHEMA.JOBS_BY_PROJECT. dbt jobs are tied to their run through the dbt_invocation_id
+      label, and to their model or test and target through the node_id and target_name labels that
+      query-comment job-label adds (dbt_project.yml); jobs from before 2026-12-04 fall back to the
+      comment dbt writes at the start of every query. Reads the whole project, so every target
+      (dev, ci, prod) sees the same jobs. Its tests only warn: monitoring must not fail the build.
+    columns:
+      - name: job_id
+        description: BigQuery job id.
+        data_tests:
+          - unique:
+              config:
+                severity: warn
+          - not_null:
+              config:
+                severity: warn
+      - name: job_type
+        description: QUERY, LOAD, COPY or EXTRACT.
+      - name: statement_type
+        description: >
+          SQL statement of a query job (SELECT, CREATE_TABLE_AS_SELECT, CREATE_VIEW, ...). Null for load
+          jobs. Script parent jobs (SCRIPT) are left out because they repeat their child jobs' cost.
+      - name: created_at
+        description: When the job was submitted.
+      - name: started_at
+        description: When the job started running.
+      - name: ended_at
+        description: When the job finished.
+      - name: duration_ms
+        description: Wall-clock run time in milliseconds. At this data size it is mostly BigQuery overhead.
+      - name: slot_ms
+        description: Compute used, in slot-milliseconds. A steadier signal of a heavier query than duration_ms.
+      - name: bytes_processed
+        description: Bytes the query read.
+      - name: bytes_billed
+        description: >
+          Bytes billed. At least 10 MB per table a query reads, so on small tables it is mostly
+          that minimum. Null for load jobs, which are free.
+      - name: is_cache_hit
+        description: True when BigQuery answered from its result cache (no bytes billed).
+      - name: error_reason
+        description: BigQuery error code when the job failed (e.g. notFound, invalidQuery).
+      - name: error_message
+        description: BigQuery error message when the job failed.
+      - name: has_error
+        description: >
+          True when the job failed in BigQuery. A failing dbt test is not an error here: its query
+          runs fine and returns the failing rows.
+      - name: destination_dataset_id
+        description: Dataset of the table the job wrote to (for queries, often a temporary dataset).
+      - name: destination_table_id
+        description: Table the job wrote to.
+      - name: is_service_account
+        description: >
+          True when a service account ran the job (dbt in every target, the CI loads), false when a
+          person did (Looker Studio runs as its owner). The email itself is left out.
+      - name: dbt_invocation_id
+        description: dbt run (invocation) the job belongs to, from the job label. Null for jobs not run by dbt.
+      - name: dbt_resource_type
+        description: model, test, source, ... Null for schema creation and jobs not run by dbt.
+      - name: dbt_node_name
+        description: >
+          Name of the model or test. From the node_id label, which BigQuery cuts at 63 characters, so long
+          test names are truncated. For a source freshness check: the source name before job-label,
+          source and table after.
+      - name: dbt_target_name
+        description: dbt target the job ran against (dev, ci or prod).
+      - name: workload
+        description: >
+          Who generated the job: dbt (has a dbt invocation label), looker_studio (Looker Studio labels),
+          bq_load (load jobs from the CI workflow or the laptop) or ad_hoc (any other query).

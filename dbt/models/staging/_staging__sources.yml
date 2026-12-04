@@ -23,3 +23,18 @@ sources:
         description: Agencies registered in the product.
       - name: crm_accounts
         description: CRM accounts. Different id, messy domains, ~10% missing.
+
+  - name: bigquery
+    description: >
+      BigQuery's own metadata (INFORMATION_SCHEMA) for this project, used by the monitoring models.
+      Reading it needs roles/bigquery.resourceViewer on the dbt service account.
+    schema: region-us
+    tables:
+      - name: jobs
+        identifier: INFORMATION_SCHEMA.JOBS_BY_PROJECT
+        description: >
+          One row per BigQuery job in the project (dbt runs, bq loads, Looker Studio and ad-hoc
+          queries), kept for 180 days.
+      - name: schemata
+        identifier: INFORMATION_SCHEMA.SCHEMATA
+        description: One row per dataset in the project; lists the datasets whose __TABLES__ the storage models read.

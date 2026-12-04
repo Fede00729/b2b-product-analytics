@@ -14,6 +14,25 @@ vars:
   pii_salt: "local-dev-salt"
   # Days a submitted quote can take to bind: until then its bind outcome is not final
   bind_window_days: 10
+  # Monitoring: a model build is slower than usual when its compute (slot-ms) is more than
+  # slowdown_ratio times the median of its previous builds and at least slowdown_min_slot_ms more
+  slowdown_ratio: 1.5
+  slowdown_min_slot_ms: 2000
+  # Monitoring: hours after which the daily prod run counts as missed (daily schedule + margin)
+  prod_run_max_hours: 26
+  # Monitoring: BigQuery on-demand list price per TiB billed, to show what the sandbox usage would
+  # cost (the first TiB per month is free); check https://cloud.google.com/bigquery/pricing
+  bigquery_usd_per_tib: 6.25
+  # Monitoring: days of BigQuery job history to read (BigQuery keeps 180). The history is
+  # partitioned by creation time, so a shorter window costs less on every build and dashboard query
+  monitoring_history_days: 90
+
+# Every query dbt runs starts with a JSON comment (node_id, target_name, ...) and, with job-label,
+# carries the same fields as BigQuery job labels. stg_bigquery__jobs reads the labels, so both are
+# pinned here instead of relying on defaults
+query-comment:
+  append: false
+  job-label: true
 
 models:
   quotebridge_analytics:
@@ -29,3 +48,14 @@ models:
     qa:
       +materialized: table
       +schema: qa
+    # views: they read BigQuery's job history live, so the dashboard stays current
+    # even when the prod run it monitors fails
+    monitoring:
+      +materialized: view
+      +schema: monitoring
+
+data_tests:
+  quotebridge_analytics:
+    # monitoring watches the pipeline, it must never fail the business build
+    monitoring:
+      +severity: warn
