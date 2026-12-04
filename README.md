@@ -34,9 +34,12 @@ flowchart LR
         int --> marts["marts<br/>funnel · retention · North Star"]
         int --> qa["qa<br/>data quality checks"]
         marts --> qa
+        mon["monitoring<br/>runs · build times · usage · storage"]
     end
 
     raw --> stg
+    jobs[("BigQuery<br/>job history")] --> mon
+    dbt -.->|every query| jobs
     marts --> looker["Looker Studio"]
 ```
 
@@ -59,10 +62,16 @@ flowchart LR
 | `qa_check_results` | qa | view | One row per record checked by each data quality check: rule, denominator and severity in one place | ✅ |
 | `qa_data_quality_issues` | qa | table | One row per record that fails a check, for a QA dashboard | ✅ |
 | `qa_data_quality_summary` | qa | table | One row per check: records checked, issues and issue rate (checks with no issues show 0) | ✅ |
+| `stg_bigquery__jobs` | staging | view | BigQuery job history (180 days), each dbt job tied to its model, target and run | ✅ |
+| `fct_dbt_runs` | monitoring | view | One row per dbt run: target, duration, models built, errors, bytes billed | ✅ |
+| `fct_dbt_model_builds` | monitoring | view | One row per model build, flagged when it uses much more compute than its previous builds | ✅ |
+| `metric_bigquery_usage_daily` | monitoring | view | GiB billed per day by workload (dbt per target, Looker Studio, ad hoc) and its list-price equivalent | ✅ |
+| `pipeline_status` | monitoring | view | Last prod run and hours since it ended, computed when queried, so a missed run shows | ✅ |
+| `fct_table_storage` | monitoring | table | Rows and size of every table in the project, a snapshot per build | ✅ |
 
 All models have descriptions and tests: generic ones (`unique`, `not_null`, `relationships`), row rules with [dbt_utils](https://hub.getdbt.com/dbt-labs/dbt_utils/latest/) (`unique_combination_of_columns`, `accepted_range`, `expression_is_true`), and singular tests for business rules (CRM match rate ≥ 85%, funnel steps in order). Known data issues live in the `qa` models as data quality checks; the ones with severity `warn` are also dbt tests that warn without blocking the build.
 
-Datasets are split by environment: `dev` builds into `dev_staging`, `dev_intermediate`, `dev_marts` and `dev_qa`; `prod` builds into `staging`, `intermediate`, `marts` and `qa`.
+Datasets are split by environment: `dev` builds into `dev_staging`, `dev_intermediate`, `dev_marts`, `dev_qa` and `dev_monitoring`; `prod` builds into `staging`, `intermediate`, `marts`, `qa` and `monitoring`. The monitoring models read the whole project's job history, so every environment sees all runs.
 
 Full docs (models, columns, tests and column-level lineage): https://fede00729.github.io/b2b-product-analytics/
 
@@ -118,5 +127,7 @@ The generated CSVs are not in the repo (they're in `.gitignore`). The history gr
 - [x] CI with GitHub Actions: build and test on every push, daily rebuild with the new day of data (which also keeps the sandbox tables from expiring)
 - [x] Data quality tables for a QA dashboard (one row per issue, plus a summary per check)
 - [ ] QA page in Looker Studio on top of the `qa` tables
-- [ ] Test results history: load dbt's `run_results.json` into BigQuery after each prod run
+- [x] Pipeline monitoring from BigQuery's job history: runs, model build times, usage against the free tier, storage
+- [ ] Pipeline health page in Looker Studio on top of the `monitoring` models
+- [ ] Test results history: load dbt's `run_results.json` into BigQuery after each prod run (pass / warn / fail per run)
 - [ ] Incremental models: daily append plus a monthly restatement that corrects past values (needs DML, so BigQuery billing instead of the sandbox)
