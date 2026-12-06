@@ -20,7 +20,7 @@ QuoteBridge lets insurance agencies request quotes from several carriers, compar
 - **Modeling in dbt:** staging → intermediate → marts, with tests and documentation, following a written [style guide](docs/style_guide.md).
 - **Product metrics:** North Star, funnel, cohort retention ([definitions](docs/metrics.md)).
 - **CI/CD:** GitHub Actions tests every pull request in its own datasets, rebuilds prod on every merge and every day, and publishes the docs; it signs in to Google Cloud without keys ([how it runs](#how-it-runs)).
-- **Pipeline monitoring:** run durations, build times per model, usage against the free tier and storage, from BigQuery's own job history.
+- **Pipeline monitoring:** run durations, build times per model, usage against the free tier and storage, from BigQuery's own job history; the result of every test and workflow step, recorded by each prod run.
 - **Dashboards:** an [executive summary](#executive-summary) in Looker Studio on top of the marts, and a [pipeline health page](#pipeline-health) on GitHub Pages on top of the monitoring models.
 
 ## Architecture
@@ -41,6 +41,8 @@ flowchart LR
 
     raw --> stg
     jobs[("BigQuery<br/>job history")] --> mon
+    results[("Run results<br/>steps · tests")] --> mon
+    dbt -.->|every prod run records| results
     dbt -.->|every query| jobs
     marts --> looker["Looker Studio"]
     mon --> health["Pipeline health page<br/>GitHub Pages"]
@@ -56,6 +58,8 @@ flowchart LR
 | `stg_app__server_events` | staging | view | Server-side events, source of truth for quotes |
 | `stg_crm__accounts` | staging | view | CRM accounts, normalized domain |
 | `stg_bigquery__jobs` | staging | view | BigQuery job history of the last 90 days, each dbt job tied to its model, target and run |
+| `stg_ci__dbt_results` | staging | view | Result of every model, test and freshness check in each prod run, as dbt reported it |
+| `stg_ci__workflow_steps` | staging | view | Result of every step of the prod job in each run, from the GitHub API |
 | `int_identity__anonymous_to_user` | intermediate | view | First user seen on each `anonymous_id` |
 | `int_accounts__crm_matched` | intermediate | view | Product accounts matched to the CRM by domain |
 | `int_events__unified` | intermediate | view | Client + server events in one stream, pre-login events stitched to their user |
@@ -70,6 +74,8 @@ flowchart LR
 | `fct_dbt_model_builds` | monitoring | view | One row per model build, flagged when it uses much more compute than its previous builds |
 | `metric_bigquery_usage_daily` | monitoring | view | GiB billed per day by workload (dbt per target, Looker Studio, ad hoc) and its list-price equivalent |
 | `pipeline_status` | monitoring | view | Last prod run and hours since it ended, computed when queried, so a missed run shows |
+| `fct_workflow_runs` | monitoring | view | One row per prod run: pass, warn or fail, the step that failed, and how many models and tests passed, warned, failed or were skipped |
+| `fct_dbt_node_results` | monitoring | view | One row per model, test and freshness check per prod run, with how many runs in a row it hasn't passed |
 | `fct_table_storage` | monitoring | table | Rows, size and expiration date of every table in the project, as of the last build |
 
 All models have descriptions and tests: generic ones (`unique`, `not_null`, `relationships`), row rules with [dbt_utils](https://hub.getdbt.com/dbt-labs/dbt_utils/latest/) (`unique_combination_of_columns`, `accepted_range`, `expression_is_true`), and singular tests for business rules (CRM match rate ≥ 85%, funnel steps in order). Known data issues live in the `qa` models as data quality checks; the ones with severity `warn` are also dbt tests that warn without blocking the build. Monitoring tests only warn too: a problem in the job history must not stop the business models from building.
@@ -96,7 +102,8 @@ Two dashboards for two audiences: business results for leadership and product, p
 
 [Pipeline health](https://fede00729.github.io/b2b-product-analytics/health/): a static page that [`dashboards/pipeline_health.py`](dashboards/pipeline_health.py) builds from the `monitoring` models after every prod run and publishes next to the dbt docs.
 
-- **Status:** how long ago the last prod build ended (computed when the page opens, so a missed run shows), BigQuery errors and whether every model was built, quota used this month and storage.
+- **Status:** how long ago the last prod build ended (computed when the page opens, so a missed run shows), the last run's test results, quota used this month and storage.
+- **Prod runs:** the last 20 runs as passed, failed or with a new warning (a test that keeps warning doesn't count, it's listed apart), with the step that failed and a link to each log, and the tests and sources that didn't pass in the last run, with how many runs in a row.
 - **Compute per model:** the last 20 builds of each model as a sparkline, with the builds that used much more compute than usual. It shows the models whose last build was slow, then the heaviest, so the table keeps its size as models are added.
 - **Free tier limits** the project could run into: queries this month with a month-end projection (1 TiB), storage (10 GiB), the sandbox's 60-day table expiration, and GitHub turning off scheduled runs after 60 days without commits. Next to them, which workloads (prod, CI, development, ad hoc queries) use this month's queries.
 - **Prod run duration** and **GiB billed per day**, the latest slow builds and the largest tables.
@@ -110,8 +117,8 @@ One GitHub Actions workflow ([`dbt.yml`](.github/workflows/dbt.yml)):
 | When | What runs | Where it builds |
 |---|---|---|
 | Pull request | Freshness check, `dbt build` and the pipeline health page, without publishing anything. Merging needs this check to pass. | `ci_*` datasets |
-| Merge to `main`, every day at 06:17 UTC | Generates the data up to yesterday, loads it, then freshness check and `dbt build` | prod datasets |
-| After a prod build that passed | Builds the dbt docs and the pipeline health page | GitHub Pages |
+| Merge to `main`, every day at 06:17 UTC | Generates the data up to yesterday, loads it, then freshness check and `dbt build`. Its last step records the result of every step and dbt node, also when an earlier step failed | prod datasets |
+| After every prod run, failed ones too | Builds the dbt docs and the pipeline health page, so the page shows a failure as soon as it happens | GitHub Pages |
 
 GitHub Actions signs in to Google Cloud with Workload Identity Federation, so there are no service account keys stored anywhere. The pseudonymization salt is a GitHub secret that only the prod build receives.
 
@@ -160,6 +167,6 @@ The generated CSVs are not in the repo (they're in `.gitignore`). The history gr
 - [x] Data quality tables for a QA dashboard (one row per issue, plus a summary per check)
 - [x] Pipeline monitoring from BigQuery's job history: runs, model build times, usage against the free tier, storage
 - [x] Pipeline health page: static HTML on GitHub Pages, rebuilt by every prod run (no queries when it's opened)
-- [ ] Run results history: load dbt's test results and each workflow run's outcome into BigQuery (pass / warn / fail per test, failures outside dbt)
+- [x] Run results history: every prod run records the result of each dbt node and workflow step (pass / warn / fail per test, failures outside dbt), shown on the pipeline health page
 - [ ] Data quality section on the pipeline health page, from the `qa` tables
 - [ ] Incremental models: daily append plus a monthly restatement that corrects past values (needs DML, so BigQuery billing instead of the sandbox)

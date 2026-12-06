@@ -11,7 +11,7 @@ Pipeline health page for QuoteBridge: one static HTML file built from the
 dbt monitoring models (BigQuery's job history and table sizes).
 
 It queries BigQuery once per run, so opening or refreshing the page costs
-nothing. The prod workflow rebuilds it after every run. The one value that
+nothing. The prod workflow rebuilds it after every run, failed runs included. The one value that
 must stay current, the hours since the last prod run, is computed by the
 browser when the page opens.
 
@@ -79,8 +79,7 @@ WORKLOAD_COLORS = {
 
 QUERIES = {
     "status": """
-        select last_run_started_at, last_run_ended_at, last_run_duration_seconds,
-            last_run_models_built, last_run_errored_jobs, last_run_is_incomplete
+        select last_run_started_at, last_run_ended_at, last_run_duration_seconds
         from `{project}.{dataset}.pipeline_status`
     """,
     "runs": """
@@ -105,6 +104,20 @@ QUERIES = {
         from `{project}.{dataset}.fct_table_storage`
         where table_type = 'table'
         order by size_bytes desc
+    """,
+    "workflow_runs": """
+        select started_at, event_name, job_url, failed_step, models_built, models_failed, models_skipped,
+            tests_passed, tests_warned, tests_warned_new, tests_failed, tests_skipped, freshness_outcome, outcome
+        from `{project}.{dataset}.fct_workflow_runs`
+        where job_name = 'prod'
+        order by started_at desc
+        limit 20
+    """,
+    "not_passing": """
+        select node_name, resource_type, outcome, failures, runs_not_passing_in_a_row, generated_at
+        from `{project}.{dataset}.fct_dbt_node_results`
+        where job_name = 'prod' and is_latest_run and outcome in ('warn', 'fail')
+        order by outcome = 'fail' desc, runs_not_passing_in_a_row desc, node_name
     """,
     "next_expiration": """
         select dataset_id, table_id, expires_at
@@ -307,6 +320,125 @@ def usage_chart(usage):
         )
     fig.update_layout(barmode="stack")
     return figure_html(fig)
+
+
+EVENT_LABELS = {"push": "merge to main", "schedule": "daily schedule", "workflow_dispatch": "manual run"}
+# outcome of a run or node -> pill class, glyph (status never relies on color alone) and label
+OUTCOMES = {
+    "pass": ("ok", "✓", "Passed"),
+    "warn": ("warn", "!", "New warning"),
+    "fail": ("bad", "✕", "Failed"),
+}
+
+
+def run_summary(run):
+    """Test, model and freshness counts of one recorded run, one line each; empty when dbt didn't run."""
+    if run["models_built"] is None:
+        return []
+    known = run["tests_warned"] - run["tests_warned_new"]
+    lines = [
+        f"Tests: {run['tests_passed']} passed · {run['tests_warned']} warn"
+        + (f" ({known} known)" if known else "")
+        + f" · {run['tests_failed']} failed"
+        + (f" · {run['tests_skipped']} skipped" if run["tests_skipped"] else ""),
+        f"Models: {run['models_built']} built · {run['models_failed']} failed · {run['models_skipped']} skipped",
+    ]
+    if run["freshness_outcome"]:
+        lines.append(f"Source freshness: {run['freshness_outcome']}")
+    return lines
+
+
+def runs_strip(runs, slots=20):
+    """The last prod runs as squares, oldest left, on a fixed axis aligned right like the sparklines.
+
+    Each square links to the job's log on GitHub; its tooltip says what failed or warned.
+    """
+    squares = ['<i class="run empty"></i>'] * (slots - len(runs))
+    for run in runs:
+        level, glyph, label = OUTCOMES[run["outcome"]]
+        lines = [f"{run['started_at']:%b %d %H:%M} UTC · {EVENT_LABELS.get(run['event_name'], run['event_name'])}", label]
+        if run["failed_step"]:
+            lines.append(f"Failed step: {run['failed_step']}")
+        lines += run_summary(run) or ["dbt didn't run"]
+        squares.append(
+            f'<a class="run {level}" href="{html.escape(run["job_url"])}"'
+            f'{tip_attr(chr(10).join(lines), None if level == "ok" else level)}>{glyph}</a>'
+        )
+    return "".join(squares)
+
+
+def runs_takeaway(runs):
+    if not runs:
+        return "No prod run recorded yet."
+    counts = {o: sum(r["outcome"] == o for r in runs) for o in OUTCOMES}
+    text = f"{counts['pass']} of the last {len(runs)} runs passed"
+    extra = [f"{counts[o]} {word}" for o, word in (("warn", "with a new warning"), ("fail", "failed")) if counts[o]]
+    return text + (", " + " and ".join(extra) if extra else "") + "."
+
+
+def not_passing_html(not_passing, runs):
+    """Nodes that warned or failed in the latest run with dbt results, longest streak first."""
+    with_dbt = [r for r in runs if r["models_built"] is not None]
+    if not with_dbt:
+        return "<p class='hint'>No dbt results recorded yet.</p>"
+    last = with_dbt[-1]
+    when = f"{last['started_at']:%b %d}"
+    if not not_passing:
+        total = last["tests_passed"] + last["tests_warned"] + last["tests_failed"] + last["tests_skipped"]
+        return f"<p class='takeaway'>All {total} tests passed in the run of {when}.</p>"
+    body = []
+    for n in not_passing:
+        level, glyph, _ = OUTCOMES[n["outcome"]]
+        kind = {"source": "freshness"}.get(n["resource_type"], n["resource_type"])
+        streak = n["runs_not_passing_in_a_row"]
+        tip = tip_attr(f"{kind}: {n['node_name']}")
+        body.append(
+            f'<tr><td class="name"><span class="mono"{tip}>{html.escape(n["node_name"])}</span></td>'
+            f'<td class="num"><span class="pill {level}">{glyph} {n["outcome"]}</span></td>'
+            f'<td class="num">{n["failures"] if n["failures"] is not None else "–"}</td>'
+            f'<td class="num">{streak} run{"s" if streak != 1 else ""}</td></tr>'
+        )
+    cols = "".join(f'<col style="width:{w}">' for w in ("58%", "14%", "12%", "16%"))
+    return (
+        f"<p class='hint'>Run of {when}.</p>"
+        f"<table class='compute'><colgroup>{cols}</colgroup><thead><tr><th>Test or source</th><th class='num'>Result</th>"
+        f"<th class='num'>Rows</th><th class='num'>In a row</th></tr></thead><tbody>{''.join(body)}</tbody></table>"
+    )
+
+
+def last_results_tile(runs):
+    """Values of the "last prod run results" tile, from the latest recorded run."""
+    if not runs:
+        return {"results_value": "–", "results_hint": "Recorded by the prod job's last step.", "results_class": "",
+                "results_label": "No run recorded yet"}
+    run = runs[-1]
+    level, glyph, label = OUTCOMES[run["outcome"]]
+    if run["models_built"] is None:
+        value = 'Failed <small>before dbt ran</small>'
+    else:
+        tests = run["tests_passed"] + run["tests_warned"] + run["tests_failed"] + run["tests_skipped"]
+        new, known = run["tests_warned_new"], run["tests_warned"] - run["tests_warned_new"]
+        worst = (
+            f"{run['tests_failed']} failed" if run["tests_failed"]
+            else f"{new} new warning{'s' if new != 1 else ''}" if new
+            else "All passed" if not known
+            else "No new issues"
+        )
+        value = f"{worst} <small>of {tests} tests" + (f" · {known} known warning{'s' if known != 1 else ''}" if known else "") + "</small>"
+    hint = " · ".join(
+        part for part in (
+            f"{run['started_at']:%b %d, %H:%M} UTC",
+            f"{run['models_built']} models built, {run['models_skipped']} skipped" if run["models_built"] is not None else "",
+            f"freshness {run['freshness_outcome']}" if run["freshness_outcome"] else "",
+            f"failed step: {run['failed_step']}" if run["failed_step"] else "",
+        ) if part
+    )
+    return {
+        "results_value": value,
+        "results_hint": html.escape(hint),
+        "results_class": level,
+        "results_label": f"{glyph} {label}",
+    }
 
 
 def quota_forecast(usage, today):
@@ -515,7 +647,7 @@ def render(data, settings):
         if t["environment"] in ("prod", "raw")
     ][:5]
 
-    incomplete = bool(status and status["last_run_is_incomplete"])
+    runs = list(reversed(data["workflow_runs"]))
     values = {
         "generated_at": f"{datetime.now(timezone.utc):%Y-%m-%d %H:%M} UTC",
         "models_url": MODELS_URL,
@@ -528,10 +660,10 @@ def render(data, settings):
         ),
         "last_run_started": f"{status['last_run_started_at']:%b %d, %H:%M} UTC" if status else "no prod run found",
         "last_run_duration": status["last_run_duration_seconds"] if status else "–",
-        "models_built": status["last_run_models_built"] if status else "–",
-        "errored_jobs": status["last_run_errored_jobs"] if status else "–",
-        "completeness_class": "warn" if incomplete else "ok",
-        "completeness_label": "Fewer models than the run before" if incomplete else "All models built",
+        **last_results_tile(runs),
+        "runs_strip": runs_strip(runs),
+        "runs_takeaway": runs_takeaway(runs),
+        "not_passing": not_passing_html(data["not_passing"], runs),
         "month_gib": f"{month_gib:,.1f}",
         "month_pct": f"{month_gib / FREE_QUERY_GIB_PER_MONTH:.1%}",
         "month_bar": f"{min(month_gib / FREE_QUERY_GIB_PER_MONTH, 1) * 100:.1f}",
