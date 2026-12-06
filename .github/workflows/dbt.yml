@@ -19,6 +19,11 @@ jobs:
   ci:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    # job permissions replace the workflow ones, so the two above are repeated
+    permissions:
+      contents: read
+      id-token: write
+      actions: read        # the run recorder reads this run's step results
     defaults:
       run:
         working-directory: dbt
@@ -41,11 +46,20 @@ jobs:
       # build the pipeline health page too, so a change that breaks it fails here; PRs don't publish it
       - name: Check the pipeline health page builds
         run: uv run ../dashboards/pipeline_health.py --dataset ci_monitoring --output ${{ runner.temp }}/health/index.html
+      # read this run's dbt results and steps like prod does, without loading them
+      - name: Check the run recorder reads this run
+        run: uv run ../.github/scripts/record_run.py --dry-run
+        env:
+          GH_TOKEN: ${{ github.token }}
 
   prod:
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     concurrency: prod      # never two prod runs at the same time
+    permissions:
+      contents: read
+      id-token: write
+      actions: read        # the run recorder reads this run's step results
     steps:
       - uses: actions/checkout@v6
       - uses: astral-sh/setup-uv@v7
@@ -81,10 +95,20 @@ jobs:
         working-directory: dbt
         env:
           PII_SALT: ${{ secrets.PII_SALT }}
+      # last step, also when an earlier one failed: record what each step and each dbt node did.
+      # It only watches the pipeline, so its own failure doesn't fail the job
+      - name: Record the run results
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: uv run .github/scripts/record_run.py
+        env:
+          GH_TOKEN: ${{ github.token }}
 
   docs:
-    if: github.event_name != 'pull_request'
-    needs: prod            # only publish docs of a prod build that passed
+    # also after a failed prod run, so the pipeline health page shows the failure;
+    # the docs describe the code on main either way
+    if: ${{ !cancelled() && github.event_name != 'pull_request' }}
+    needs: prod
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -115,6 +139,8 @@ jobs:
 
   deploy:
     needs: docs
+    # without this, a failed prod run would skip the deploy even when docs passed
+    if: ${{ !cancelled() && needs.docs.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       pages: write         # publish to GitHub Pages
