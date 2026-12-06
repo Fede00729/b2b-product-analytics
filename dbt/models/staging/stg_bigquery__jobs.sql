@@ -28,6 +28,8 @@ jobs as (
         ends_with(user_email, '.iam.gserviceaccount.com') as is_service_account,
         (select value from unnest(labels) where key = 'dbt_invocation_id') as dbt_invocation_id,
         exists(select 1 from unnest(labels) where key = 'looker_studio_datasource_id') as is_looker_studio,
+        -- the prod job's last step loads its run results (.github/scripts/record_run.py) with a load and a query
+        exists(select 1 from unnest(labels) where key = 'quotebridge_step') as is_pipeline_step,
         -- query-comment job-label (dbt_project.yml): node_id like model_quotebridge_analytics_fct_quote_funnel,
         -- with dots turned into underscores and cut at 63 characters (long test names get truncated)
         (select value from unnest(labels) where key = 'node_id') as node_id_label,
@@ -75,7 +77,7 @@ select
     case
         when dbt_invocation_id is not null then 'dbt'
         when is_looker_studio then 'looker_studio'
-        when job_type = 'LOAD' then 'bq_load'
+        when job_type = 'LOAD' or is_pipeline_step then 'bq_load'
         else 'ad_hoc'
     end as workload
 from jobs

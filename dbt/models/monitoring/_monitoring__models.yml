@@ -7,7 +7,7 @@ models:
       A view, like the rest of monitoring, so it is current even when the prod run fails.
       Only what reached BigQuery shows: a workflow that fails before dbt starts (for example in the
       bq load step) leaves no row, and failed tests or stale sources are not errors here (see
-      pipeline_status). Tests in this folder only warn: monitoring must not fail the build.
+      fct_workflow_runs). Tests in this folder only warn: monitoring must not fail the build.
     columns:
       - name: invocation_id
         description: dbt invocation id.
@@ -97,6 +97,7 @@ models:
       complete day. The sandbox is free up to 1 TiB of queries per month: compare gib_billed with that.
     data_tests:
       - dbt_utils.unique_combination_of_columns:
+          name: unique_key_metric_bigquery_usage_daily
           arguments:
             combination_of_columns: [usage_date, workload]
     columns:
@@ -137,7 +138,7 @@ models:
       - name: last_run_errored_jobs
         description: >
           Jobs that failed in BigQuery in it. 0 doesn't mean the workflow passed: failed tests, stale
-          sources and steps outside dbt leave no BigQuery error.
+          sources and steps outside dbt leave no BigQuery error (fct_workflow_runs has them).
       - name: last_run_is_incomplete
         description: True when it built fewer models than the prod build before it (see fct_dbt_runs.is_incomplete).
       - name: hours_since_last_run
@@ -153,6 +154,7 @@ models:
       for free and deletes tables and views 60 days after they are created.
     data_tests:
       - dbt_utils.unique_combination_of_columns:
+          name: unique_key_fct_table_storage
           arguments:
             combination_of_columns: [dataset_id, table_id]
     columns:
@@ -186,3 +188,121 @@ models:
           When this snapshot was taken. If the build that refreshes it fails, the table keeps
           the previous snapshot: an old checked_at means the sizes are stale.
         data_tests: [not_null]
+
+  - name: fct_workflow_runs
+    description: >
+      One row per prod workflow run attempt, from what the job recorded about itself: which step failed,
+      and how many models and tests passed, warned, failed or were skipped. Unlike fct_dbt_runs, built from
+      BigQuery's job history, it sees failed tests, late sources and steps that fail before dbt runs.
+      Starts with the first run recorded (December 2026). Steps of the jobs after prod (docs, deploy)
+      are not recorded.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          name: unique_key_fct_workflow_runs
+          arguments:
+            combination_of_columns: [run_id, run_attempt, job_name]
+    columns:
+      - name: run_id
+        description: GitHub Actions workflow run id.
+        data_tests: [not_null]
+      - name: run_attempt
+        description: Attempt of the run (1, or more when it was rerun).
+      - name: job_name
+        description: Workflow job (prod).
+      - name: event_name
+        description: What started the run (push to main, schedule, workflow_dispatch).
+      - name: git_sha
+        description: Commit the run built.
+      - name: job_url
+        description: Link to the job's log on GitHub.
+      - name: started_at
+        description: When the first step started.
+      - name: ended_at
+        description: When the last recorded step finished (the recording step itself is not included).
+      - name: steps_failed
+        description: Steps that failed.
+      - name: failed_step
+        description: The first step that failed (the steps after it are skipped). Null when none failed.
+      - name: build_invocation_id
+        description: dbt invocation id of the run's dbt build (fct_dbt_runs.invocation_id). Null when dbt build didn't run.
+      - name: models_built
+        description: Models built. Null for every dbt column when dbt build didn't run.
+      - name: models_failed
+        description: Models that failed to build.
+      - name: models_skipped
+        description: Models dbt skipped because something upstream failed.
+      - name: tests_passed
+        description: Data tests that passed.
+      - name: tests_warned
+        description: Data tests with severity warn that found rows, new or known.
+      - name: tests_warned_new
+        description: >
+          Of tests_warned, the ones that passed (or didn't exist) in the run before. The first recorded
+          run counts all its warnings as new.
+      - name: tests_failed
+        description: Data tests with severity error that found rows, or errored.
+      - name: tests_skipped
+        description: Data tests dbt skipped because something upstream failed.
+      - name: freshness_outcome
+        description: Worst source freshness result (pass, warn or fail). Null when the check didn't run.
+      - name: duration_seconds
+        description: From the first step's start to the last recorded step's end, in seconds.
+      - name: outcome
+        description: >
+          fail (a step failed: dbt fails its step on a model error, an error test or an error freshness),
+          warn (everything ran, with a new warning test or a late source) or pass. A test that keeps
+          warning run after run (a known data issue) doesn't make every run a warning; it shows in
+          tests_warned and in fct_dbt_node_results.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [pass, warn, fail]
+
+  - name: fct_dbt_node_results
+    description: >
+      One row per dbt node (model, test, source freshness check) per command per prod workflow run attempt,
+      with how many runs in a row it has not passed. Shows which tests keep warning or failing.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          name: unique_key_fct_dbt_node_results
+          arguments:
+            combination_of_columns: [run_id, run_attempt, job_name, command, unique_id]
+    columns:
+      - name: run_id
+        description: GitHub Actions workflow run id.
+        data_tests: [not_null]
+      - name: run_attempt
+        description: Attempt of the run (1, or more when it was rerun).
+      - name: job_name
+        description: Workflow job (prod).
+      - name: command
+        description: dbt command (build or freshness).
+      - name: invocation_id
+        description: dbt invocation id of the command.
+      - name: generated_at
+        description: When dbt finished the command.
+      - name: unique_id
+        description: dbt node id.
+      - name: resource_type
+        description: model, test or source.
+      - name: node_name
+        description: Model or test name; for a freshness check, source.table.
+      - name: status
+        description: Status as dbt reports it.
+      - name: outcome
+        description: pass, warn, fail or skipped (see stg_ci__dbt_results).
+        data_tests:
+          - accepted_values:
+              name: accepted_values_fct_dbt_node_results_outcome
+              arguments:
+                values: [pass, warn, fail, skipped]
+      - name: failures
+        description: Rows a test returned. Null for models and freshness checks.
+      - name: execution_seconds
+        description: Time dbt spent on the node, in seconds.
+      - name: runs_not_passing_in_a_row
+        description: >
+          Runs in a row, up to this one, in which the node didn't pass (0 when it passed). A test that
+          warns every day climbs by one per run.
+      - name: is_latest_run
+        description: True for the rows of the latest run that recorded this command.

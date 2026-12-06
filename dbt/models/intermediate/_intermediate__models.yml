@@ -15,6 +15,7 @@ models:
         data_tests:
           - not_null
           - relationships:
+              name: relationships_int_identity__anonymous_to_user_user_id
               arguments:
                 to: ref('stg_app__users')
                 field: user_id
@@ -49,6 +50,7 @@ models:
         data_tests:
           - unique
           - relationships:
+              name: relationships_int_accounts__crm_matched_crm_account_id
               arguments:
                 to: ref('stg_crm__accounts')
                 field: crm_account_id
@@ -80,6 +82,7 @@ models:
         data_tests:
           - not_null
           - accepted_values:
+              name: accepted_values_int_events__unified_event_source
               arguments:
                 values: [client, server]
       - name: event_name
@@ -96,6 +99,7 @@ models:
           (real traffic has anonymous visitors). Watched by the QA check event_without_user, a warn test on qa_check_results.
         data_tests:
           - relationships:
+              name: relationships_int_events__unified_user_id
               arguments:
                 to: ref('stg_app__users')
                 field: user_id
@@ -103,6 +107,7 @@ models:
         description: Product account of the user.
         data_tests:
           - relationships:
+              name: relationships_int_events__unified_account_id
               arguments:
                 to: ref('stg_app__accounts')
                 field: account_id
