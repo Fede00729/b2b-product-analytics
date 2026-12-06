@@ -10,7 +10,7 @@ The conventions this project follows. They build on the [dbt Labs style guide](h
 | Intermediate | `models/intermediate/` | view | Reusable logic that changes the grain or joins sources (identity stitching, CRM matching, unified events) |
 | Marts | `models/marts/` | table | Business entities and metrics, queried by the dashboard |
 | QA | `models/qa/` | table | Data quality checks on intermediate and marts, for a QA dashboard |
-| Monitoring | `models/monitoring/` | view | Pipeline health from BigQuery's job history: runs, build times, usage, storage. Views, so they stay current when the prod run fails |
+| Monitoring | `models/monitoring/` | view | Pipeline health from BigQuery's job history (runs, build times, usage, storage) and from the results each prod run records (steps, tests). Views, so they stay current when the prod run fails |
 
 - Materialization and schema are set per folder in `dbt_project.yml`. A `config()` block inside a model marks an exception and says why (for example, `stg_app__users` is a table so the salt never lives in a view definition).
 - Every model selects from `ref()` or, in staging only, `source()`. No hard-coded `dataset.table`. The one exception is `fct_table_storage`, which reads every dataset's `__TABLES__` and table options through the `bigquery_union_by_dataset` macro because the list of datasets is only known at run time.
@@ -65,8 +65,9 @@ The conventions this project follows. They build on the [dbt Labs style guide](h
 ## Tests and docs
 
 - Every model has a primary key tested with `unique` + `not_null`, or `dbt_utils.unique_combination_of_columns`.
-- Monitoring tests only warn (`data_tests` config in `dbt_project.yml`, plus `severity: warn` on the `stg_bigquery__jobs` tests): watching the pipeline must never fail the business build.
-- Known data issues are checks in `models/qa/qa_check_results.sql`: one CTE per check with its rule (`has_issue`), the records it checks and its severity. A check with severity `warn` also gets a `no_data_quality_issues` test with `severity: warn` on `qa_check_results`, so it stays visible in the build log without blocking it.
+- A generic test whose generated name is over 63 characters gets a `name:` (dbt builds it from the model, column and every argument, up to 128 characters): `unique_key_<model>`, `relationships_<model>_<column>`, `accepted_values_<model>_<column>`, `accepted_range_<model>_<column>`, and `assert_<model>_<rule>` for `expression_is_true`. Long names are cut in the BigQuery job labels and hard to read in logs and on the pipeline health page.
+- Monitoring tests only warn (`data_tests` config in `dbt_project.yml`, plus `severity: warn` on the tests of the staging models monitoring reads: `stg_bigquery__jobs`, `stg_ci__*`): watching the pipeline must never fail the business build.
+- Known data issues are checks in `models/qa/qa_check_results.sql`: one CTE per check with its rule (`has_issue`), the records it checks and its severity. A check with severity `warn` also gets a `no_data_quality_issues` test with `severity: warn` on `qa_check_results`, named `qa_check_<check_name>` (the generated name is too long for logs and the health page), so it stays visible in the build log without blocking it.
 - Every model and column has a description; a column description says what a row means, its unit and any caveat.
 - Metric definitions live in [`docs/metrics.md`](metrics.md).
 

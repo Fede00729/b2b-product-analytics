@@ -12,6 +12,7 @@ models:
       qa_data_quality_issues (check bound_before_first_carrier_return, a warn test on qa_check_results).
     data_tests:
       - dbt_utils.expression_is_true:
+          name: assert_fct_quote_funnel_returned_within_requested
           arguments:
             expression: "carrier_quotes_returned <= carriers_requested"
     columns:
@@ -23,6 +24,7 @@ models:
         data_tests:
           - not_null
           - relationships:
+              name: relationships_fct_quote_funnel_account_id
               arguments:
                 to: ref('stg_app__accounts')
                 field: account_id
@@ -30,6 +32,7 @@ models:
         description: User that requested the quote.
         data_tests:
           - relationships:
+              name: relationships_fct_quote_funnel_user_id
               arguments:
                 to: ref('stg_app__users')
                 field: user_id
@@ -82,13 +85,16 @@ models:
       accounts a week, weekly cohorts are too small to read.
     data_tests:
       - dbt_utils.unique_combination_of_columns:
+          name: unique_key_fct_account_retention
           arguments:
             combination_of_columns: [cohort_month, months_since_first]
       - dbt_utils.expression_is_true:
+          name: assert_fct_account_retention_active_within_cohort
           arguments:
             expression: "active_accounts <= cohort_size"
       # by definition, every account of a cohort is active in its cohort month
       - dbt_utils.expression_is_true:
+          name: assert_fct_account_retention_full_in_first_month
           arguments:
             expression: "retention_rate = 1"
           config:
@@ -114,6 +120,7 @@ models:
         data_tests:
           - not_null
           - dbt_utils.accepted_range:
+              name: accepted_range_fct_account_retention_retention_rate
               arguments:
                 min_value: 0
                 max_value: 1
@@ -146,11 +153,13 @@ models:
         description: Share of the quotes started in the week that were ever submitted.
         data_tests:
           - dbt_utils.accepted_range:
+              name: accepted_range_metric_north_star_weekly_quote_submit_rate
               arguments: {min_value: 0, max_value: 1}
       - name: carrier_response_rate
         description: Carrier prices returned / carriers requested, for quotes submitted in the week.
         data_tests:
           - dbt_utils.accepted_range:
+              name: accepted_range_metric_north_star_weekly_carrier_response_rate
               arguments: {min_value: 0, max_value: 1}
       - name: bind_rate
         description: >
@@ -158,11 +167,13 @@ models:
           Understated until is_bind_rate_mature, because binds land up to 10 days after the submit.
         data_tests:
           - dbt_utils.accepted_range:
+              name: accepted_range_metric_north_star_weekly_bind_rate
               arguments: {min_value: 0, max_value: 1}
       - name: client_tracking_loss
         description: Share of the week's submitted quotes whose client submit click was never tracked.
         data_tests:
           - dbt_utils.accepted_range:
+              name: accepted_range_metric_north_star_weekly_client_tracking_loss
               arguments: {min_value: 0, max_value: 1}
       - name: is_bind_rate_mature
         description: >
@@ -177,6 +188,7 @@ models:
       the end of the data (last submitted quote), not today's date.
     data_tests:
       - dbt_utils.expression_is_true:
+          name: assert_dim_accounts_funnel_counts_in_order
           arguments:
             expression: "policies_bound <= quotes_submitted and quotes_submitted <= quotes_started"
     columns:
@@ -186,6 +198,7 @@ models:
           - unique
           - not_null
           - relationships:
+              name: relationships_dim_accounts_account_id
               arguments:
                 to: ref('stg_app__accounts')
                 field: account_id

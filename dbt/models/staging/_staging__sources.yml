@@ -38,3 +38,22 @@ sources:
       - name: schemata
         identifier: INFORMATION_SCHEMA.SCHEMATA
         description: One row per dataset in the project; lists the datasets whose __TABLES__ the storage models read.
+
+  - name: ci
+    description: >
+      What each prod workflow run did, appended by .github/scripts/record_run.py as the last step of
+      the prod job (even when an earlier step failed). The script recreates both tables on every run
+      with the old rows plus the new ones, so the sandbox's 60-day expiration never reaches the history;
+      if prod stops running for 60 days, the history is deleted with the rest of the project.
+    schema: raw
+    tables:
+      - name: dbt_results
+        identifier: ci_dbt_results
+        description: >
+          One row per dbt node per command (build, source freshness) per workflow run attempt, from the
+          run_results.json and sources.json files dbt leaves in target/.
+      - name: workflow_steps
+        identifier: ci_workflow_steps
+        description: >
+          One row per finished step of the job per workflow run attempt, from the GitHub API. The
+          recording step itself and the post steps are still running when it reads them.

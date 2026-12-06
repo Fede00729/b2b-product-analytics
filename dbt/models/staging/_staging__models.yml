@@ -45,6 +45,7 @@ models:
         description: Event name, see docs/tracking_plan.md.
         data_tests:
           - accepted_values:
+              name: accepted_values_stg_app__server_events_event_name
               arguments:
                 values: [user_signed_up, quote_request_submitted, carrier_quote_returned, policy_bound]
       - name: event_at
@@ -193,4 +194,93 @@ models:
       - name: workload
         description: >
           Who generated the job: dbt (has a dbt invocation label), looker_studio (Looker Studio labels),
-          bq_load (load jobs from the CI workflow or the laptop) or ad_hoc (any other query).
+          bq_load (load jobs from the CI workflow or the laptop, and the queries of the step that records
+          each prod run's results) or ad_hoc (any other query).
+
+  - name: stg_ci__dbt_results
+    description: >
+      One row per dbt node per command per prod workflow run attempt: the result of every model, test
+      and source freshness check, as dbt reported it. Its tests only warn: monitoring must not fail the build.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          name: unique_key_stg_ci__dbt_results
+          arguments:
+            combination_of_columns: [run_id, run_attempt, job_name, command, unique_id]
+          config:
+            severity: warn
+    columns:
+      - name: run_id
+        description: GitHub Actions workflow run id.
+        data_tests:
+          - not_null:
+              config:
+                severity: warn
+      - name: run_attempt
+        description: Attempt of the run (1, or more when it was rerun).
+      - name: job_name
+        description: Workflow job that recorded it (prod).
+      - name: command
+        description: dbt command that produced the result (build or freshness).
+      - name: invocation_id
+        description: dbt invocation id, the same as fct_dbt_runs.invocation_id for that command's run.
+      - name: generated_at
+        description: When dbt wrote the results file (the end of the command).
+      - name: unique_id
+        description: dbt node id (model.project.name, test.project.name.hash, source.project.source.table).
+      - name: resource_type
+        description: model, test, source, ...
+      - name: node_name
+        description: Model or test name; for a freshness check, source.table.
+      - name: status
+        description: Status as dbt reports it (success, error, skipped, pass, warn, fail, runtime error).
+      - name: failures
+        description: Rows a test returned (the failing records). Null for models and freshness checks.
+      - name: execution_seconds
+        description: Time dbt spent on the node, in seconds.
+      - name: message
+        description: >
+          dbt's message for the node, cut at 500 characters (an error can quote values from the query).
+          Stays in BigQuery: the pipeline health page doesn't show it.
+      - name: outcome
+        description: >
+          status on one scale for every node: pass, warn, fail (error, fail, runtime error) or skipped
+          (a node downstream of a failed one).
+
+  - name: stg_ci__workflow_steps
+    description: >
+      One row per finished step of the prod job per workflow run attempt, from the GitHub API. Its tests
+      only warn: monitoring must not fail the build.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          name: unique_key_stg_ci__workflow_steps
+          arguments:
+            combination_of_columns: [run_id, run_attempt, job_name, step_number]
+          config:
+            severity: warn
+    columns:
+      - name: run_id
+        description: GitHub Actions workflow run id.
+        data_tests:
+          - not_null:
+              config:
+                severity: warn
+      - name: run_attempt
+        description: Attempt of the run (1, or more when it was rerun).
+      - name: job_name
+        description: Workflow job (prod).
+      - name: event_name
+        description: What started the run (push to main, schedule, workflow_dispatch).
+      - name: git_sha
+        description: Commit the run built.
+      - name: job_url
+        description: Link to the job's log on GitHub.
+      - name: step_number
+        description: Position of the step in the job.
+      - name: step_name
+        description: Step name, as in the workflow file.
+      - name: conclusion
+        description: success, failure or skipped (the steps after a failed one).
+      - name: started_at
+        description: When the step started.
+      - name: completed_at
+        description: When the step finished.

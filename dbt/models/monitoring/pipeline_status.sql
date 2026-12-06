@@ -19,7 +19,8 @@ select
     duration_seconds as last_run_duration_seconds,
     models_built as last_run_models_built,
     -- only what BigQuery records: a failed query. Failed tests, stale sources and workflow steps
-    -- outside dbt (the bq load) leave no error here; skipped models show in last_run_is_incomplete
+    -- outside dbt (the bq load) leave no error here (fct_workflow_runs has them); skipped models
+    -- show in last_run_is_incomplete
     errored_jobs as last_run_errored_jobs,
     is_incomplete as last_run_is_incomplete,
     timestamp_diff(current_timestamp(), ended_at, minute) / 60 as hours_since_last_run,

@@ -9,16 +9,20 @@ models:
       Checks with severity warn are also dbt tests (warn, not error), so they show in the build log.
     data_tests:
       - dbt_utils.unique_combination_of_columns:
+          name: unique_key_qa_check_results
           arguments:
             combination_of_columns: [check_name, entity_id]
-      # known data quality issue (planted in the synthetic data)
+      # known data quality issue (planted in the synthetic data). Named after the check: the generated
+      # name (no_data_quality_issues_qa_check_results_<check>) is long in logs and on the health page
       - no_data_quality_issues:
+          name: qa_check_bound_before_first_carrier_return
           arguments:
             check_name: bound_before_first_carrier_return
           config:
             severity: warn
       # real traffic has anonymous visitors that never log in
       - no_data_quality_issues:
+          name: qa_check_event_without_user
           arguments:
             check_name: event_without_user
           config:
@@ -43,6 +47,7 @@ models:
         description: What a checked record is (quote, account or event).
         data_tests:
           - accepted_values:
+              name: accepted_values_qa_check_results_entity_type
               arguments:
                 values: [quote, account, event]
       - name: entity_id
@@ -66,6 +71,7 @@ models:
       for the QA dashboard. A check with no issues has no rows here: see qa_data_quality_summary.
     data_tests:
       - dbt_utils.unique_combination_of_columns:
+          name: unique_key_qa_data_quality_issues
           arguments:
             combination_of_columns: [check_name, entity_id]
     columns:
@@ -107,6 +113,7 @@ models:
         description: Records the check applies to (its denominator), e.g. bound quotes for bound_before_first_carrier_return.
         data_tests:
           - dbt_utils.accepted_range:
+              name: accepted_range_qa_data_quality_summary_checked_records
               arguments:
                 min_value: 1
       - name: issue_records
@@ -116,6 +123,7 @@ models:
         description: issue_records / checked_records, from 0 to 1.
         data_tests:
           - dbt_utils.accepted_range:
+              name: accepted_range_qa_data_quality_summary_issue_rate
               arguments:
                 min_value: 0
                 max_value: 1
