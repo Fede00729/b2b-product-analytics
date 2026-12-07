@@ -10,8 +10,6 @@ End-to-end product analytics for a fictional B2B workflow product, built with **
 
 QuoteBridge lets insurance agencies request quotes from several carriers, compare them and bind a policy. This project answers the questions a product team asks: how many policies the platform drives (North Star), where users drop off in the quote funnel, which accounts keep coming back, and how much data client-side tracking loses compared to server-side.
 
-🚧 Work in progress (see [Roadmap](#roadmap)).
-
 ## What it covers
 
 - **Event tracking design:** a [tracking plan](docs/tracking_plan.md) with client-side and server-side events.
@@ -171,4 +169,7 @@ The generated CSVs are not in the repo (they're in `.gitignore`). The history gr
 - [x] Pipeline health page: static HTML on GitHub Pages, rebuilt by every prod run (no queries when it's opened)
 - [x] Run results history: every prod run records the result of each dbt node and workflow step (pass / warn / fail per test, failures outside dbt), shown on the pipeline health page
 - [x] Data quality section on the pipeline health page, from the `qa` models
-- [ ] Incremental models: daily append plus a monthly restatement that corrects past values (needs DML, so BigQuery billing instead of the sandbox)
+
+## Future work
+
+- **Incremental models:** a daily append plus a monthly restatement that corrects past values. They need DML (`INSERT`, `MERGE`), which the BigQuery sandbox doesn't allow, so they wait for a billing account.
