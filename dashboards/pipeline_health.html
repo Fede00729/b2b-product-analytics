@@ -109,6 +109,17 @@
   details.more summary { cursor: pointer; color: var(--accent); font-size: 13px; padding: 8px 6px 4px; }
   details.more summary:hover { text-decoration: underline; }
   details.more table.compute thead { display: none; }
+  /* narrow screens: each row of these tables becomes a block, the name on top, the numbers on one
+     line with their header as a label (data-label), the sparkline across the width */
+  @media (max-width: 760px) {
+    table.compute, table.compute tbody, table.compute tr, table.blocks, table.blocks tbody, table.blocks tr { display: block; }
+    table.compute colgroup, table.compute thead, table.blocks thead { display: none; }
+    table.compute tr, table.blocks tr { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+    table.compute td, table.blocks td { display: block; padding: 0; border: 0; overflow: visible; }
+    table.compute td:first-child, table.blocks td:first-child { flex: 1 0 100%; white-space: normal; overflow-wrap: anywhere; }
+    table.compute td.trend { flex: 1 0 100%; order: 1; }
+    table.compute td[data-label]::before, table.blocks td[data-label]::before { content: attr(data-label) " "; color: var(--muted); font-size: 12px; }
+  }
   .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; }
   .legend span { display: inline-flex; align-items: center; gap: 6px; }
   .spark { display: block; width: 100%; max-width: 360px; height: auto; }
@@ -191,7 +202,7 @@
         <div class="runs">$runs_strip</div>
         <div class="runs-axis"><span>older</span><span>latest</span></div>
         <p class="hint legend"><span>✓ passed</span><span>! a new warning (a test that passed in the run before) or a late source</span><span>✕ failed</span>
-          <span>A test that keeps warning (a known data issue) doesn't change the color: it's listed on the right. Hover a run for its tests and models, click it for its log on GitHub.</span></p>
+          <span>A test that keeps warning (a known data issue) doesn't change the color: it's listed in Not passing. Hover a run for its tests and models, click it for its log on GitHub.</span></p>
         <div class="from">Source: <a href="$models_url/fct_workflow_runs.sql">fct_workflow_runs</a></div>
       </div>
       <div class="panel">
@@ -350,6 +361,46 @@
     }
     window.addEventListener("load", applyTheme);
     window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", applyTheme);
+  })();
+
+  // narrow screens: the legends wrap to several rows, so they go below the dates with room of their own.
+  // Wide screens keep the layout the script built; going back to wide restores it
+  (function () {
+    var narrow = window.matchMedia("(max-width: 760px)");
+    var wide = new WeakMap();
+    function value(v) { return v === undefined ? null : v; }
+    function applyWidth() {
+      document.querySelectorAll(".js-plotly-plot").forEach(function (plot) {
+        if (!wide.has(plot)) {
+          var legend = plot.layout.legend || {};
+          wide.set(plot, {
+            height: plot.style.height, wrapperHeight: plot.parentElement.style.height,
+            layout: { "legend.y": value(legend.y), "legend.yanchor": value(legend.yanchor),
+                      "legend.entrywidth": value(legend.entrywidth), "legend.entrywidthmode": value(legend.entrywidthmode),
+                      "margin.b": value((plot.layout.margin || {}).b), height: value(plot.layout.height) }
+          });
+        }
+        if (!narrow.matches) {
+          var saved = wide.get(plot);
+          plot.style.height = saved.height;
+          plot.parentElement.style.height = saved.wrapperHeight;
+          Plotly.relayout(plot, Object.assign({ autosize: true, width: null }, saved.layout));
+          return;
+        }
+        // a legend with many entries goes in two columns instead of one per row
+        var columns = plot.data.filter(function (t) { return t.showlegend !== false; }).length > 2;
+        // the plot and the wrapper Plotly writes around it both have a fixed height: grow both,
+        // or the legend spills out of the panel
+        plot.style.height = "330px";
+        plot.parentElement.style.height = "330px";
+        // a relayout that sets the height can leave the current width fixed in the layout: clear it,
+        // so the plot keeps following its container
+        Plotly.relayout(plot, { autosize: true, width: null, "legend.y": -0.2, "legend.yanchor": "top", "legend.entrywidth": columns ? 0.5 : null,
+                                "legend.entrywidthmode": columns ? "fraction" : null, "margin.b": 110, height: 330 });
+      });
+    }
+    window.addEventListener("load", function () { if (narrow.matches) { applyWidth(); } });
+    narrow.addEventListener("change", applyWidth);
   })();
 </script>
 </body>

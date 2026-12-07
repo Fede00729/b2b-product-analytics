@@ -270,9 +270,10 @@ def compute_table(builds, ratio, last_n=20, shown=5):
                 pill = '<span class="hint">new</span>'
             body.append(
                 f'<tr><td><span class="mono">{html.escape(r["model"])}</span></td>'
-                f'<td>{sparkline(r["recent"], ratio, last_n)}</td>'
-                f'<td class="num">{last["slot_ms"]:,}</td><td class="num">{f"{median:,.0f}" if median else "–"}</td>'
-                f'<td class="num">{pill}</td></tr>'
+                f'<td class="trend">{sparkline(r["recent"], ratio, last_n)}</td>'
+                f'<td class="num" data-label="Last">{last["slot_ms"]:,}</td>'
+                f'<td class="num" data-label="Median">{f"{median:,.0f}" if median else "–"}</td>'
+                f'<td class="num" data-label="Ratio">{pill}</td></tr>'
             )
         head = (
             "<tr><th>Model</th><th>Last 20 builds</th>"
@@ -419,8 +420,8 @@ def not_passing_html(not_passing, runs):
         body.append(
             f'<tr><td class="name"><span class="mono"{tip}>{html.escape(n["node_name"])}</span></td>'
             f'<td class="num"><span class="pill {level}">{glyph} {n["outcome"]}</span></td>'
-            f'<td class="num">{n["failures"] if n["failures"] is not None else "–"}</td>'
-            f'<td class="num">{streak} run{"s" if streak != 1 else ""}</td></tr>'
+            f'<td class="num" data-label="Rows">{n["failures"] if n["failures"] is not None else "–"}</td>'
+            f'<td class="num" data-label="In a row">{streak} run{"s" if streak != 1 else ""}</td></tr>'
         )
     cols = "".join(f'<col style="width:{w}">' for w in ("58%", "14%", "12%", "16%"))
     return (
@@ -520,8 +521,8 @@ def qa_section(checks, monthly, latest, status):
             f'<div class="hint">{html.escape(c["check_description"])}</div></td>'
             f'<td class="hint">{severity}</td>'
             f'<td class="num"><span{tip}>{c["issue_records"]:,}</span> <span class="hint">of {c["checked_records"]:,} {c["entity_type"]}s</span></td>'
-            f'<td class="num">{rate}</td>'
-            f"<td>{trend}</td></tr>"
+            f'<td class="num" data-label="Rate">{rate}</td>'
+            f'<td class="trend">{trend}</td></tr>'
         )
     cols = "".join(f'<col style="width:{w}">' for w in ("34%", "13%", "17%", "10%", "26%"))
     table = (
@@ -746,15 +747,21 @@ def month_split(month_usage):
     }
 
 
-def table_html(headers, rows, numeric=()):
-    """A plain table; columns listed in numeric align right."""
+def table_html(headers, rows, numeric=(), blocks=False):
+    """A plain table; columns listed in numeric align right.
+
+    With blocks, narrow screens show each row as a block: the first column on top, the rest on one
+    line with their header as a label.
+    """
     def cell(tag, i, value):
         cls = ' class="num"' if i in numeric else ""
-        return f"<{tag}{cls}>{value}</{tag}>"
+        label = f' data-label="{html.escape(headers[i])}"' if blocks and tag == "td" and i > 0 else ""
+        return f"<{tag}{cls}{label}>{value}</{tag}>"
 
     head = "".join(cell("th", i, html.escape(h)) for i, h in enumerate(headers))
     body = "".join("<tr>" + "".join(cell("td", i, c) for i, c in enumerate(row)) + "</tr>" for row in rows)
-    return f"<table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>"
+    cls = ' class="blocks"' if blocks else ""
+    return f"<table{cls}><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>"
 
 
 def render(data, settings):
@@ -837,7 +844,7 @@ def render(data, settings):
         "forecast_p90": f"{forecast['p90'] / FREE_QUERY_GIB_PER_MONTH:.0%}",
         "forecast_month_end": f"{forecast['month_end']:%b %d}",
         "forecast_window": forecast["history_days"],
-        "slow_table": table_html(["UTC", "Model", "Slot-s", "Median", "Ratio"], slow_rows, numeric=(2, 3, 4))
+        "slow_table": table_html(["UTC", "Model", "Slot-s", "Median", "Ratio"], slow_rows, numeric=(2, 3, 4), blocks=True)
         if slow_rows
         else "<p class='hint'>No prod build used much more compute than usual.</p>",
         "storage_table": table_html(["Table", "Rows", "MiB"], storage_rows, numeric=(1, 2)),
