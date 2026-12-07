@@ -8,7 +8,8 @@
 # ///
 """
 Pipeline health page for QuoteBridge: one static HTML file built from the
-dbt monitoring models (BigQuery's job history and table sizes).
+dbt monitoring models (BigQuery's job history and table sizes) and the qa
+models (data quality checks).
 
 It queries BigQuery once per run, so opening or refreshing the page costs
 nothing. The prod workflow rebuilds it after every run, failed runs included. The one value that
@@ -17,7 +18,7 @@ browser when the page opens.
 
 Usage:
     GCP_PROJECT_ID=my-project uv run dashboards/pipeline_health.py
-    uv run dashboards/pipeline_health.py --project my-project --dataset dev_monitoring
+    uv run dashboards/pipeline_health.py --project my-project --dataset dev_monitoring --qa-dataset dev_qa
 
 Credentials come from Application Default Credentials: the
 GOOGLE_APPLICATION_CREDENTIALS file locally, the Workload Identity
@@ -44,6 +45,7 @@ TEMPLATE = Path(__file__).with_name("pipeline_health.html")
 # each block links to the SQL of the model it reads; the dbt docs v2 site builds its links from the
 # domain root, so its model pages can't be linked under the /b2b-product-analytics/ path
 MODELS_URL = "https://github.com/Fede00729/b2b-product-analytics/blob/main/dbt/models/monitoring"
+QA_MODELS_URL = "https://github.com/Fede00729/b2b-product-analytics/blob/main/dbt/models/qa"
 
 # BigQuery free tier (sandbox): past these, queries fail or storage stops
 # https://cloud.google.com/bigquery/pricing
@@ -54,6 +56,11 @@ SANDBOX_EXPIRATION_DAYS = 60
 # GitHub disables scheduled workflows in a public repo after this many days without activity
 # https://docs.github.com/actions/managing-workflow-runs/disabling-and-enabling-a-workflow
 GITHUB_INACTIVE_DAYS = 60
+
+# data quality checks: issue rate per month of the checked records, over this many months
+QA_MONTHS = 12
+# a month with fewer checked records than this gets a hollow point: one record moves its rate a lot
+QA_MIN_RECORDS = 10
 
 # month-end quota forecast: the rest of the month is resampled from the last FORECAST_WINDOW_DAYS complete days
 FORECAST_WINDOW_DAYS = 28
@@ -126,14 +133,31 @@ QUERIES = {
         order by expires_at
         limit 1
     """,
+    "qa_checks": """
+        select check_name, check_description, severity, entity_type, checked_records, issue_records, issue_rate, checked_at
+        from `{project}.{qa_dataset}.qa_data_quality_summary`
+    """,
+    # by the month of the record the check is about (submit, sign-up or event date), not of the run
+    "qa_monthly": """
+        select check_name, date_trunc(record_date, month) as record_month,
+            count(*) as checked_records, countif(has_issue) as issue_records
+        from `{project}.{qa_dataset}.qa_check_results`
+        where record_date >= date_trunc(date_sub(current_date(), interval %d month), month)
+        group by check_name, record_month
+    """ % (QA_MONTHS - 1),
+    "qa_latest": """
+        select check_name, record_date, account_id, details
+        from `{project}.{qa_dataset}.qa_data_quality_issues`
+        qualify row_number() over (partition by check_name order by record_date desc, entity_id desc) = 1
+    """,
 }
 
 
-def fetch(client, project, dataset):
+def fetch(client, project, dataset, qa_dataset):
     """Run each query once and return its rows as lists of dicts."""
     data = {}
     for name, sql in QUERIES.items():
-        rows = client.query(sql.format(project=project, dataset=dataset)).result()
+        rows = client.query(sql.format(project=project, dataset=dataset, qa_dataset=qa_dataset)).result()
         data[name] = [dict(row.items()) for row in rows]
     return data
 
@@ -406,6 +430,125 @@ def not_passing_html(not_passing, runs):
     )
 
 
+def rate_sparkline(months, width=240, height=40):
+    """Inline SVG of one check's issue rate per month, on a fixed axis of QA_MONTHS months.
+
+    A month with no checked records has no point and breaks the line; one with fewer than
+    QA_MIN_RECORDS gets a hollow point. The scale goes from 0 to the check's own highest rate:
+    compare the shape across checks, the numbers sit in the tooltips. A faint line marks 0, so a
+    month without issues reads as 0 and not as a low rate.
+    """
+    pad = 3
+    top = max((m["issue_records"] / m["checked_records"] for m in months if m), default=0) or 1
+
+    def x(i):
+        return pad + i * (width - 2 * pad) / (len(months) - 1)
+
+    def y(rate):
+        return height - pad - rate / top * (height - 2 * pad)
+
+    segments, current, points = [], [], []
+    for i, m in enumerate(months):
+        if not m:
+            if current:
+                segments.append(current)
+            current = []
+            continue
+        rate = m["issue_records"] / m["checked_records"]
+        current.append(f"{x(i):.1f},{y(rate):.1f}")
+        so_far = " (so far)" if i == len(months) - 1 else ""
+        few = m["checked_records"] < QA_MIN_RECORDS
+        points.append(
+            f'<circle class="{"spark-hollow" if few else "spark-dot"}" cx="{x(i):.1f}" cy="{y(rate):.1f}" '
+            f'r="{3.4 if so_far else 2.6 if few else 2}"'
+            + tip_attr(
+                f"{m['record_month']:%b %Y}{so_far}: {m['issue_records']:,} of {m['checked_records']:,} ({rate:.1%})"
+                + ("\nFew records: one of them moves the rate a lot" if few else "")
+            )
+            + "/>"
+        )
+    if current:
+        segments.append(current)
+    lines = "".join(f'<polyline class="spark-line" points="{" ".join(seg)}"/>' for seg in segments if len(seg) > 1)
+    zero = f'<line class="spark-zero" x1="{pad}" y1="{y(0):.1f}" x2="{width - pad}" y2="{y(0):.1f}"/>'
+    return (
+        f'<svg class="spark" viewBox="0 0 {width} {height}" width="{width}" height="{height}" role="img" '
+        f'aria-label="issue rate of the last {len(months)} months">{zero}{lines}{"".join(points)}</svg>'
+    )
+
+
+def qa_section(checks, monthly, latest, status):
+    """The data quality checks: one row per check, warn checks with issues first.
+
+    A warn check is also a dbt warn test; an info check is expected at some level and only watched here.
+    """
+    if not checks:
+        return {"qa_takeaway": "No data quality checks found.", "qa_checked": "", "qa_table": ""}
+    today = datetime.now(timezone.utc).date().replace(day=1)
+    month_starts = []
+    for _ in range(QA_MONTHS):
+        month_starts.insert(0, today)
+        today = (today - timedelta(days=1)).replace(day=1)
+    by_month = {(m["check_name"], m["record_month"]): m for m in monthly}
+    latest = {row["check_name"]: row for row in latest}
+
+    checks = sorted(checks, key=lambda c: (c["severity"] != "warn" or not c["issue_records"], -c["issue_rate"], c["check_name"]))
+    body = []
+    for c in checks:
+        has_issues = c["issue_records"] > 0
+        if c["severity"] == "warn":
+            level = "warn" if has_issues else "ok"
+            rate = f'<span class="pill {level}">{"! " if has_issues else "✓ "}{c["issue_rate"]:.1%}</span>'
+            severity = "warn · dbt test"
+        else:
+            rate = f"{c['issue_rate']:.1%}"
+            severity = "info · watched"
+        last = latest.get(c["check_name"])
+        tip = (
+            tip_attr(f"Latest: {last['record_date']:%b %d} · {last['account_id'] or 'no account'}\n{last['details']}")
+            if last else ""
+        )
+        months = [by_month.get((c["check_name"], start)) for start in month_starts]
+        # a flat line at 0 says less than a sentence does
+        trend = (
+            rate_sparkline(months)
+            if any(m and m["issue_records"] for m in months)
+            else f'<span class="hint">No issues in any of the last {QA_MONTHS} months</span>'
+        )
+        body.append(
+            f'<tr><td class="name"><span class="mono">{html.escape(c["check_name"])}</span>'
+            f'<div class="hint">{html.escape(c["check_description"])}</div></td>'
+            f'<td class="hint">{severity}</td>'
+            f'<td class="num"><span{tip}>{c["issue_records"]:,}</span> <span class="hint">of {c["checked_records"]:,} {c["entity_type"]}s</span></td>'
+            f'<td class="num">{rate}</td>'
+            f"<td>{trend}</td></tr>"
+        )
+    cols = "".join(f'<col style="width:{w}">' for w in ("34%", "13%", "17%", "10%", "26%"))
+    table = (
+        f"<table class='compute'><colgroup>{cols}</colgroup><thead><tr><th>Check</th><th>Severity</th>"
+        f"<th class='num'>With an issue</th><th class='num'>Rate</th><th>Rate by month · last {QA_MONTHS}</th></tr></thead>"
+        f"<tbody>{''.join(body)}</tbody></table>"
+    )
+
+    with_issues = [c for c in checks if c["issue_records"]]
+    warn_issues = [c for c in with_issues if c["severity"] == "warn"]
+    if not with_issues:
+        takeaway = f"All {len(checks)} checks passed: no record with an issue."
+    else:
+        takeaway = f"{len(with_issues)} of {len(checks)} checks found issues" + (
+            f", {len(warn_issues)} of them {'a warn check' if len(warn_issues) == 1 else 'warn checks'}."
+            if warn_issues else ", all of them info checks."
+        )
+
+    # dbt skips the qa tables when a test upstream fails, and they keep the previous run's results
+    checked_at = min(c["checked_at"] for c in checks)
+    stale = status is not None and checked_at < status["last_run_started_at"]
+    checked = f"Checked {checked_at:%b %d, %H:%M} UTC" + (
+        ' <span class="pill bad">✕ Stale: the last prod run didn\'t rebuild them</span>' if stale else ""
+    )
+    return {"qa_takeaway": takeaway, "qa_checked": checked, "qa_table": table}
+
+
 def last_results_tile(runs):
     """Values of the "last prod run results" tile, from the latest recorded run."""
     if not runs:
@@ -651,6 +794,8 @@ def render(data, settings):
     values = {
         "generated_at": f"{datetime.now(timezone.utc):%Y-%m-%d %H:%M} UTC",
         "models_url": MODELS_URL,
+        "qa_models_url": QA_MODELS_URL,
+        "qa_min_records": QA_MIN_RECORDS,
         "plotly_version": plotly.offline.get_plotlyjs_version(),
         "last_run_json": json.dumps(
             {
@@ -664,6 +809,7 @@ def render(data, settings):
         "runs_strip": runs_strip(runs),
         "runs_takeaway": runs_takeaway(runs),
         "not_passing": not_passing_html(data["not_passing"], runs),
+        **qa_section(data["qa_checks"], data["qa_monthly"], data["qa_latest"], status),
         "month_gib": f"{month_gib:,.1f}",
         "month_pct": f"{month_gib / FREE_QUERY_GIB_PER_MONTH:.1%}",
         "month_bar": f"{min(month_gib / FREE_QUERY_GIB_PER_MONTH, 1) * 100:.1f}",
@@ -704,13 +850,14 @@ def main():
     # like the dbt profiles, the project comes from GCP_PROJECT_ID: the repo never hard-codes it
     parser.add_argument("--project", default=os.environ.get("GCP_PROJECT_ID"), help="GCP project (default: $GCP_PROJECT_ID)")
     parser.add_argument("--dataset", default="monitoring", help="dataset with the monitoring models")
+    parser.add_argument("--qa-dataset", default="qa", help="dataset with the qa models")
     parser.add_argument("--output", default=str(ROOT / "dashboards" / "build" / "index.html"))
     args = parser.parse_args()
     if not args.project:
         parser.error("set GCP_PROJECT_ID or pass --project")
 
     client = bigquery.Client(project=args.project)
-    page = render(fetch(client, args.project, args.dataset), dbt_vars())
+    page = render(fetch(client, args.project, args.dataset, args.qa_dataset), dbt_vars())
 
     output = Path(args.output)
     output.parent.mkdir(parents=True, exist_ok=True)
