@@ -45,7 +45,7 @@ jobs:
         run: uv run dbt build --profiles-dir ci --target ci
       # build the pipeline health page too, so a change that breaks it fails here; PRs don't publish it
       - name: Check the pipeline health page builds
-        run: uv run ../dashboards/pipeline_health.py --dataset ci_monitoring --output ${{ runner.temp }}/health/index.html
+        run: uv run ../dashboards/pipeline_health.py --dataset ci_monitoring --qa-dataset ci_qa --output ${{ runner.temp }}/health/index.html
       # read this run's dbt results and steps like prod does, without loading them
       - name: Check the run recorder reads this run
         run: uv run ../.github/scripts/record_run.py --dry-run

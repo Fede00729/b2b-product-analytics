@@ -4,7 +4,7 @@ models:
   - name: qa_check_results
     description: >
       One row per record checked by each data quality check: the rule (has_issue),
-      the records it applies to and the check's severity live here, once.
+      the records it applies to, the check's severity and its description live here, once.
       qa_data_quality_issues and qa_data_quality_summary are built from it.
       Checks with severity warn are also dbt tests (warn, not error), so they show in the build log.
     data_tests:
@@ -35,6 +35,10 @@ models:
           arrived (tracking loss). account_without_crm_match: product accounts with no CRM record
           for their domain. event_without_user: events with no user, from devices that never logged in.
         data_tests: [not_null]
+      - name: check_description
+        description: >
+          What the check looks for, in one line. Set next to the rule in each check's CTE,
+          so the pipeline health page shows the same text as the SQL.
       - name: severity
         description: >
           warn: the check is also a dbt test with severity warn. info: expected at some level,
@@ -105,6 +109,8 @@ models:
       - name: check_name
         description: Data quality check, see qa_check_results.check_name.
         data_tests: [unique, not_null]
+      - name: check_description
+        description: What the check looks for, see qa_check_results.check_description.
       - name: severity
         description: warn (also a dbt warn test) or info (dashboard only).
       - name: entity_type

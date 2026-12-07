@@ -116,6 +116,8 @@
   .spark-threshold { fill: none; stroke: var(--warn); stroke-width: 1; stroke-dasharray: 3 3; }
   .spark-dot { fill: var(--accent); }
   .spark-slow { fill: var(--warn); }
+  .spark-hollow { fill: var(--surface); stroke: var(--accent); stroke-width: 1.5; }
+  .spark-zero { stroke: var(--line); stroke-width: 1; }
   .spark { cursor: crosshair; }
   .spark circle.active { stroke: var(--fg); stroke-width: 2; }
   /* one tooltip for the whole page, same colors as the Plotly hover labels (TIP_* in the script) */
@@ -141,8 +143,8 @@
   <header>
     <div class="eyebrow">QuoteBridge · data platform</div>
     <h1>Pipeline health</h1>
-    <p class="lede">Is the daily pipeline running and passing its tests, how heavy are the models, and how much of the BigQuery free tier does it use.
-      Built by the prod workflow from the dbt <code>monitoring</code> models; opening the page runs no queries.
+    <p class="lede">Is the daily pipeline running and passing its tests, what do the data quality checks find, how heavy are the models, and how much of the BigQuery free tier does it use.
+      Built by the prod workflow from the dbt <code>monitoring</code> and <code>qa</code> models; opening the page runs no queries.
       <a href="../">dbt docs</a> · <a href="https://github.com/Fede00729/b2b-product-analytics">repository</a></p>
   </header>
 
@@ -198,6 +200,19 @@
         <p class="hint">Tests that warned or failed and late sources, with how many runs in a row they haven't passed.</p>
         <div class="from">Source: <a href="$models_url/fct_dbt_node_results.sql">fct_dbt_node_results</a></div>
       </div>
+    </div>
+
+    <div class="panel">
+      <h3>Data quality checks</h3>
+      <p class="takeaway">$qa_takeaway</p>
+      <p class="hint">$qa_checked</p>
+      <div class="table-wrap">$qa_table</div>
+      <p class="hint legend">
+        <span>Warn checks are also dbt tests (they show in Not passing above); info checks are expected at some level.</span>
+        <span><svg width="8" height="8" aria-hidden="true"><circle class="spark-hollow" cx="4" cy="4" r="2.6"/></svg>a month with fewer than $qa_min_records records, where one record moves the rate a lot</span>
+        <span>Months of the checked records (submit, sign-up or event date); each line has its own scale, and the gray line is 0. Hover a count for the latest issue.</span>
+      </p>
+      <div class="from">Source: <a href="$qa_models_url/qa_data_quality_summary.sql">qa_data_quality_summary</a> · <a href="$qa_models_url/qa_check_results.sql">qa_check_results</a> · <a href="$qa_models_url/qa_data_quality_issues.sql">qa_data_quality_issues</a></div>
     </div>
 
     <div class="panel">

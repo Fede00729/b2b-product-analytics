@@ -21,7 +21,7 @@ QuoteBridge lets insurance agencies request quotes from several carriers, compar
 - **Product metrics:** North Star, funnel, cohort retention ([definitions](docs/metrics.md)).
 - **CI/CD:** GitHub Actions tests every pull request in its own datasets, rebuilds prod on every merge and every day, and publishes the docs; it signs in to Google Cloud without keys ([how it runs](#how-it-runs)).
 - **Pipeline monitoring:** run durations, build times per model, usage against the free tier and storage, from BigQuery's own job history; the result of every test and workflow step, recorded by each prod run.
-- **Dashboards:** an [executive summary](#executive-summary) in Looker Studio on top of the marts, and a [pipeline health page](#pipeline-health) on GitHub Pages on top of the monitoring models.
+- **Dashboards:** an [executive summary](#executive-summary) in Looker Studio on top of the marts, and a [pipeline health page](#pipeline-health) on GitHub Pages on top of the monitoring and qa models.
 
 ## Architecture
 
@@ -46,6 +46,7 @@ flowchart LR
     dbt -.->|every query| jobs
     marts --> looker["Looker Studio"]
     mon --> health["Pipeline health page<br/>GitHub Pages"]
+    qa --> health
 ```
 
 ## Models
@@ -100,10 +101,11 @@ Two dashboards for two audiences: business results for leadership and product, p
 
 ### Pipeline health
 
-[Pipeline health](https://fede00729.github.io/b2b-product-analytics/health/): a static page that [`dashboards/pipeline_health.py`](dashboards/pipeline_health.py) builds from the `monitoring` models after every prod run and publishes next to the dbt docs.
+[Pipeline health](https://fede00729.github.io/b2b-product-analytics/health/): a static page that [`dashboards/pipeline_health.py`](dashboards/pipeline_health.py) builds from the `monitoring` and `qa` models after every prod run and publishes next to the dbt docs.
 
 - **Status:** how long ago the last prod build ended (computed when the page opens, so a missed run shows), the last run's test results, quota used this month and storage.
 - **Prod runs:** the last 20 runs as passed, failed or with a new warning (a test that keeps warning doesn't count, it's listed apart), with the step that failed and a link to each log, and the tests and sources that didn't pass in the last run, with how many runs in a row.
+- **Data quality checks:** each check's records with an issue and issue rate, its rate by month of the checked records, and the latest record with an issue. Warn checks (also dbt tests) come first; info checks are expected at some level and only watched. The section flags results that the last prod run didn't rebuild.
 - **Compute per model:** the last 20 builds of each model as a sparkline, with the builds that used much more compute than usual. It shows the models whose last build was slow, then the heaviest, so the table keeps its size as models are added.
 - **Free tier limits** the project could run into: queries this month with a month-end projection (1 TiB), storage (10 GiB), the sandbox's 60-day table expiration, and GitHub turning off scheduled runs after 60 days without commits. Next to them, which workloads (prod, CI, development, ad hoc queries) use this month's queries.
 - **Prod run duration** and **GiB billed per day**, the latest slow builds and the largest tables.
@@ -141,9 +143,9 @@ uv run dbt deps                   # install dbt packages (dbt_utils)
 uv run dbt debug
 uv run dbt build                  # dev (prod is built by GitHub Actions, see How it runs)
 
-# 4. Build the pipeline health page (needs the monitoring models)
+# 4. Build the pipeline health page (needs the monitoring and qa models)
 cd ..
-GCP_PROJECT_ID=YOUR_GCP_PROJECT uv run dashboards/pipeline_health.py --dataset dev_monitoring   # writes dashboards/build/index.html
+GCP_PROJECT_ID=YOUR_GCP_PROJECT uv run dashboards/pipeline_health.py --dataset dev_monitoring --qa-dataset dev_qa   # writes dashboards/build/index.html
 ```
 
 dbt looks for a profile called `quotebridge_analytics` in `~/.dbt/profiles.yml`. Copy the block from [`dbt/profiles.example.yml`](dbt/profiles.example.yml) and set your GCP project. It signs in with your Google account and impersonates a service account, so there is no key file to keep safe (CI does the same through Workload Identity Federation).
@@ -168,5 +170,5 @@ The generated CSVs are not in the repo (they're in `.gitignore`). The history gr
 - [x] Pipeline monitoring from BigQuery's job history: runs, model build times, usage against the free tier, storage
 - [x] Pipeline health page: static HTML on GitHub Pages, rebuilt by every prod run (no queries when it's opened)
 - [x] Run results history: every prod run records the result of each dbt node and workflow step (pass / warn / fail per test, failures outside dbt), shown on the pipeline health page
-- [ ] Data quality section on the pipeline health page, from the `qa` tables
+- [x] Data quality section on the pipeline health page, from the `qa` models
 - [ ] Incremental models: daily append plus a monthly restatement that corrects past values (needs DML, so BigQuery billing instead of the sandbox)
