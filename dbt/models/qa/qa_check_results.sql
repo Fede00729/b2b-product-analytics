@@ -1,6 +1,6 @@
 {# A view: it has a row per event, and only the two QA tables read it.
-   Each check below defines its rule (has_issue), the records it checks (its denominator)
-   and its severity in one place; add a new check as one more CTE in the union. #}
+   Each check below defines its rule (has_issue), the records it checks (its denominator),
+   its severity and a one-line description in one place; add a new check as one more CTE in the union. #}
 {{ config(materialized='view') }}
 
 with quotes as (
@@ -18,6 +18,7 @@ events as (
 bound_before_first_carrier_return as (
     select
         'bound_before_first_carrier_return' as check_name,
+        'Bound quotes whose bind lands before any carrier quote came back' as check_description,
         'warn' as severity,
         'quote' as entity_type,
         quote_id as entity_id,
@@ -36,6 +37,7 @@ bound_before_first_carrier_return as (
 client_submit_lost as (
     select
         'client_submit_lost' as check_name,
+        'Submitted quotes whose client-side submit click never arrived (tracking loss)' as check_description,
         'info' as severity,
         'quote' as entity_type,
         quote_id as entity_id,
@@ -50,6 +52,7 @@ client_submit_lost as (
 account_without_crm_match as (
     select
         'account_without_crm_match' as check_name,
+        'Product accounts with no CRM record for their domain' as check_description,
         'info' as severity,
         'account' as entity_type,
         account_id as entity_id,
@@ -63,6 +66,7 @@ account_without_crm_match as (
 event_without_user as (
     select
         'event_without_user' as check_name,
+        'Events with no user, from devices that never logged in' as check_description,
         'warn' as severity,
         'event' as entity_type,
         event_id as entity_id,
@@ -85,6 +89,7 @@ check_results as (
 
 select
     check_name,
+    check_description,
     severity,
     entity_type,
     entity_id,

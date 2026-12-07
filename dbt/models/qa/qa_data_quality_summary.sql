@@ -5,6 +5,7 @@ with check_results as (
 -- grouping the checked records (not the issues) keeps checks with 0 issues as a row with 0
 select
     check_name,
+    any_value(check_description) as check_description,
     any_value(severity) as severity,
     any_value(entity_type) as entity_type,
     count(*) as checked_records,
